@@ -73,3 +73,18 @@ data class AnnouncementEntity(
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "violation_reports")
+data class ViolationReportEntity(
+    @PrimaryKey val id: String,
+    val username: String,
+    val displayName: String,
+    val serverName: String,
+    val channelName: String,
+    val messageText: String,
+    val matchedWord: String,
+    val spokenSummaryAr: String,
+    val audioFilePath: String = "",
+    val webhookStatus: String = "PENDING_CONFIG",
+    val timestamp: Long = System.currentTimeMillis()
+)

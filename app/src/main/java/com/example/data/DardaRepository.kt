@@ -6,6 +6,7 @@ import com.example.data.local.ChannelEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.ServerEntity
 import com.example.data.local.UserEntity
+import com.example.data.local.ViolationReportEntity
 import com.example.data.model.ChannelType
 import com.example.data.model.PremiumPlan
 import com.example.data.model.UserStatus
@@ -24,6 +25,7 @@ class DardaRepository(private val db: AppDatabase) {
     private val channelDao = db.channelDao()
     private val messageDao = db.messageDao()
     private val announcementDao = db.announcementDao()
+    private val violationDao = db.violationDao()
 
     val allUsers: Flow<List<UserEntity>> = userDao.observeAllUsers()
     val allServers: Flow<List<ServerEntity>> = serverDao.observeAllServers()
@@ -33,6 +35,7 @@ class DardaRepository(private val db: AppDatabase) {
     val queuedMessages: Flow<List<MessageEntity>> = messageDao.observeQueuedMessages()
     val queuedCount: Flow<Int> = messageDao.observeQueuedCount()
     val activeAnnouncement: Flow<AnnouncementEntity?> = announcementDao.observeActiveAnnouncement()
+    val allViolationReports: Flow<List<ViolationReportEntity>> = violationDao.observeAllReports()
 
     fun observeUser(id: String): Flow<UserEntity?> = userDao.observeUserById(id)
 
@@ -437,5 +440,21 @@ class DardaRepository(private val db: AppDatabase) {
 
     suspend fun clearAnnouncement() {
         announcementDao.deactivateAll()
+    }
+
+    suspend fun logViolationReport(report: ViolationReportEntity) {
+        violationDao.insertReport(report)
+    }
+
+    suspend fun updateViolationReport(report: ViolationReportEntity) {
+        violationDao.updateReport(report)
+    }
+
+    suspend fun deleteViolationReport(reportId: String) {
+        violationDao.deleteReport(reportId)
+    }
+
+    suspend fun clearAllViolations() {
+        violationDao.clearAll()
     }
 }

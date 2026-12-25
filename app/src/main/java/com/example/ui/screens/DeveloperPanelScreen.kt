@@ -59,6 +59,7 @@ import com.example.data.local.ChannelEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.ServerEntity
 import com.example.data.local.UserEntity
+import com.example.data.local.ViolationReportEntity
 import com.example.data.model.ChannelType
 import com.example.data.model.PremiumPlan
 import com.example.data.model.UserStatus
@@ -79,10 +80,21 @@ fun DeveloperPanelScreen(
     channels: List<ChannelEntity>,
     messages: List<MessageEntity>,
     activeAnnouncement: AnnouncementEntity?,
+    violationReports: List<ViolationReportEntity>,
+    blockedWords: List<String>,
+    whatsappAlertNumber: String,
     onBack: () -> Unit,
     onSetUserPlan: (String, PremiumPlan) -> Unit,
     onPublishBanner: (String) -> Unit,
-    onClearBanner: () -> Unit
+    onClearBanner: () -> Unit,
+    onSaveWhatsAppNumber: (String) -> Unit,
+    onAddBlockedWord: (String) -> Unit,
+    onRemoveBlockedWord: (String) -> Unit,
+    onResetBlockedWords: () -> Unit,
+    onPlayVoiceAlert: (ViolationReportEntity) -> Unit,
+    onDeleteReport: (String) -> Unit,
+    onClearAllReports: () -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
     BackHandler { onBack() }
@@ -131,7 +143,12 @@ fun DeveloperPanelScreen(
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(4.dp)
             ) {
-                listOf(strings.devTabUsers, strings.devTabServers, strings.devTabBanner).forEachIndexed { idx, label ->
+                listOf(
+                    strings.devTabUsers,
+                    strings.devTabServers,
+                    strings.devTabBanner,
+                    if (violationReports.isNotEmpty()) "${strings.devTabAlerts} (${violationReports.size})" else strings.devTabAlerts
+                ).forEachIndexed { idx, label ->
                     val selected = activeTab == idx
                     Box(
                         modifier = Modifier
@@ -145,9 +162,10 @@ fun DeveloperPanelScreen(
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -380,6 +398,23 @@ fun DeveloperPanelScreen(
                             }
                         }
                     }
+                }
+
+                3 -> {
+                    DeveloperModerationTab(
+                        reports = violationReports,
+                        blockedWords = blockedWords,
+                        whatsappAlertNumber = whatsappAlertNumber,
+                        onSaveWhatsAppNumber = onSaveWhatsAppNumber,
+                        onAddBlockedWord = onAddBlockedWord,
+                        onRemoveBlockedWord = onRemoveBlockedWord,
+                        onResetBlockedWords = onResetBlockedWords,
+                        onPlayVoiceAlert = onPlayVoiceAlert,
+                        onDeleteReport = onDeleteReport,
+                        onClearAllReports = onClearAllReports,
+                        onShareFeedback = onShowMessage,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

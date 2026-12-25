@@ -117,3 +117,21 @@ interface AnnouncementDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAnnouncement(announcement: AnnouncementEntity)
 }
+
+@Dao
+interface ViolationDao {
+    @Query("SELECT * FROM violation_reports ORDER BY timestamp DESC")
+    fun observeAllReports(): Flow<List<ViolationReportEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReport(report: ViolationReportEntity)
+
+    @Update
+    suspend fun updateReport(report: ViolationReportEntity)
+
+    @Query("DELETE FROM violation_reports WHERE id = :id")
+    suspend fun deleteReport(id: String)
+
+    @Query("DELETE FROM violation_reports")
+    suspend fun clearAll()
+}

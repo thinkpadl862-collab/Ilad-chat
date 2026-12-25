@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.moderation.ProfanityFilter
+import com.example.moderation.WhatsAppWebhookClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -17,7 +19,9 @@ data class UserPrefs(
     val isArabicRtl: Boolean = true,
     val isDarkMode: Boolean = true,
     val lowRamMode: Boolean = false,
-    val simulatedOffline: Boolean = false
+    val simulatedOffline: Boolean = false,
+    val blockedWordsCsv: String = ProfanityFilter.serializeWordList(ProfanityFilter.defaultBlockedWords),
+    val whatsappAlertNumber: String = WhatsAppWebhookClient.DEFAULT_ALERT_PHONE
 )
 
 class AppPreferences(private val context: Context) {
@@ -27,6 +31,8 @@ class AppPreferences(private val context: Context) {
         val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val LOW_RAM_MODE = booleanPreferencesKey("low_ram_mode")
         val SIMULATED_OFFLINE = booleanPreferencesKey("simulated_offline")
+        val BLOCKED_WORDS_CSV = stringPreferencesKey("blocked_words_csv")
+        val WHATSAPP_ALERT_NUMBER = stringPreferencesKey("whatsapp_alert_number")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { prefs ->
@@ -35,7 +41,11 @@ class AppPreferences(private val context: Context) {
             isArabicRtl = prefs[Keys.IS_ARABIC_RTL] ?: false,
             isDarkMode = prefs[Keys.IS_DARK_MODE] ?: true,
             lowRamMode = prefs[Keys.LOW_RAM_MODE] ?: false,
-            simulatedOffline = prefs[Keys.SIMULATED_OFFLINE] ?: false
+            simulatedOffline = prefs[Keys.SIMULATED_OFFLINE] ?: false,
+            blockedWordsCsv = prefs[Keys.BLOCKED_WORDS_CSV]
+                ?: ProfanityFilter.serializeWordList(ProfanityFilter.defaultBlockedWords),
+            whatsappAlertNumber = prefs[Keys.WHATSAPP_ALERT_NUMBER]
+                ?: WhatsAppWebhookClient.DEFAULT_ALERT_PHONE
         )
     }
 
@@ -57,5 +67,13 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setSimulatedOffline(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SIMULATED_OFFLINE] = enabled }
+    }
+
+    suspend fun setBlockedWordsCsv(csv: String) {
+        context.dataStore.edit { it[Keys.BLOCKED_WORDS_CSV] = csv }
+    }
+
+    suspend fun setWhatsAppAlertNumber(phone: String) {
+        context.dataStore.edit { it[Keys.WHATSAPP_ALERT_NUMBER] = phone.trim() }
     }
 }

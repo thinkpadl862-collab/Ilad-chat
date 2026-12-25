@@ -72,6 +72,10 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                     "server_joined" -> s.serverJoinedMsg
                     "server_created" -> s.serverCreatedMsg
                     "plan_updated" -> s.premiumActivatedMsg
+                    "playing_voice_alert" -> s.modPlayingVoiceToast
+                    "word_added" -> s.modWordAddedToast
+                    "words_reset" -> s.modWordsResetToast
+                    "whatsapp_saved" -> s.modWhatsAppSavedToast
                     else -> event.messageKey
                 }
                 is UiEvent.ErrorToast -> when (event.messageKey) {
@@ -79,6 +83,7 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                     "file_too_large" -> s.fileTooLargeTitle
                     "offline_free_locked" -> s.offlineFreeLocked
                     "username_taken" -> s.authErrTaken
+                    "message_blocked" -> s.msgBlockedToast
                     else -> event.messageKey
                 }
             }
@@ -184,10 +189,23 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             channels = state.allChannels,
                             messages = state.allMessages,
                             activeAnnouncement = state.activeAnnouncement,
+                            violationReports = state.violationReports,
+                            blockedWords = state.blockedWords,
+                            whatsappAlertNumber = state.prefs.whatsappAlertNumber,
                             onBack = vm::navigateBack,
                             onSetUserPlan = vm::setPlanForUser,
                             onPublishBanner = vm::publishGlobalAnnouncement,
-                            onClearBanner = vm::clearGlobalAnnouncement
+                            onClearBanner = vm::clearGlobalAnnouncement,
+                            onSaveWhatsAppNumber = vm::saveWhatsAppAlertNumber,
+                            onAddBlockedWord = vm::addBlockedWord,
+                            onRemoveBlockedWord = vm::removeBlockedWord,
+                            onResetBlockedWords = vm::resetBlockedWords,
+                            onPlayVoiceAlert = vm::playVoiceAlert,
+                            onDeleteReport = vm::deleteViolationReport,
+                            onClearAllReports = vm::clearAllViolationReports,
+                            onShowMessage = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
                         )
                     }
                 }

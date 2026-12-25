@@ -17,12 +17,18 @@ import com.example.data.local.MessageEntity
 import com.example.data.local.ServerEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.UserPrefs
+import com.example.data.local.ViolationReportEntity
 import com.example.data.model.AppScreen
 import com.example.data.model.AudioOutputDevice
 import com.example.data.model.ChannelType
 import com.example.data.model.PremiumPlan
 import com.example.data.model.UserStatus
 import com.example.data.model.VoiceRoomParticipant
+import com.example.moderation.ProfanityFilter
+import com.example.moderation.VoiceAlertManager
+import com.example.moderation.WebhookDispatchResult
+import com.example.moderation.WhatsAppWebhookClient
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,8 +80,11 @@ data class MainUiState(
     val isSelfSpeaking: Boolean = false,
     val pendingAttachment: PendingAttachment? = null,
     val isDeveloperUnlocked: Boolean = false,
-    val authErrorCode: String? = null
+    val authErrorCode: String? = null,
+    val violationReports: List<ViolationReportEntity> = emptyList()
 ) {
+    val blockedWords: List<String>
+        get() = ProfanityFilter.parseWordList(prefs.blockedWordsCsv)
     val isEffectivelyOnline: Boolean
         get() = isSystemOnline && !prefs.simulatedOffline
 
@@ -153,6 +162,7 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = AppPreferences(application)
     private val networkMonitor = NetworkMonitor(application)
     private val voiceAudioManager = VoiceAudioManager(application)
+    private val voiceAlertManager = VoiceAlertManager(application)
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -182,13 +192,18 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val dataBundleFlow = combine(
-        repository.allUsers,
-        repository.allServers,
-        repository.allChannels,
-        repository.allMessages,
-        repository.activeAnnouncement
-    ) { users, servers, channels, messages, announcement ->
-        DataBundle(users, servers, channels, messages, announcement)
+        combine(
+            repository.allUsers,
+            repository.allServers,
+            repository.allChannels,
+            repository.allMessages,
+            repository.activeAnnouncement
+        ) { users, servers, channels, messages, announcement ->
+            DataBundle(users, servers, channels, messages, announcement, emptyList())
+        },
+        repository.allViolationReports
+    ) { bundle, reports ->
+        bundle.copy(violationReports = reports)
     }
 
     private val localBundleFlow = combine(
@@ -257,7 +272,8 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             isSelfSpeaking = status.isSpeaking,
             pendingAttachment = local.attachment,
             isDeveloperUnlocked = status.devUnlocked,
-            authErrorCode = local.authError
+            authErrorCode = local.authError,
+            violationReports = data.violationReports
         )
     }.stateIn(
         scope = viewModelScope,
@@ -270,7 +286,8 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val servers: List<ServerEntity>,
         val channels: List<ChannelEntity>,
         val messages: List<MessageEntity>,
-        val announcement: AnnouncementEntity?
+        val announcement: AnnouncementEntity?,
+        val violationReports: List<ViolationReportEntity>
     )
 
     private data class LocalBundle(
@@ -562,6 +579,58 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Profanity Moderation Check (normalizes Darija/Arabizi leetspeak & Arabic variants)
+        if (content.isNotBlank()) {
+            val moderation = ProfanityFilter.check(content, state.blockedWords)
+            if (moderation.isBlocked) {
+                viewModelScope.launch {
+                    val reportId = "vio_${UUID.randomUUID().toString().take(8)}"
+                    val summaryAr = voiceAlertManager.buildArabicAlertSummary(
+                        username = user.username,
+                        serverName = server.name,
+                        channelName = channel.name
+                    )
+                    val initialReport = ViolationReportEntity(
+                        id = reportId,
+                        username = user.username,
+                        displayName = user.displayName,
+                        serverName = server.name,
+                        channelName = channel.name,
+                        messageText = content.trim(),
+                        matchedWord = moderation.matchedWord ?: "",
+                        spokenSummaryAr = summaryAr,
+                        webhookStatus = "PENDING_CONFIG",
+                        timestamp = System.currentTimeMillis()
+                    )
+                    repository.logViolationReport(initialReport)
+
+                    // Generate spoken Arabic alert audio file + speak alert
+                    val audioFile = voiceAlertManager.synthesizeToWav(reportId, summaryAr)
+                    val dispatchResult = WhatsAppWebhookClient.dispatchVoiceReport(
+                        report = initialReport,
+                        destinationPhone = state.prefs.whatsappAlertNumber,
+                        audioFile = audioFile
+                    )
+                    val newStatus = when (dispatchResult) {
+                        is WebhookDispatchResult.Sent -> "SENT"
+                        is WebhookDispatchResult.Failed -> "FAILED"
+                        is WebhookDispatchResult.PlaceholderReady -> "PENDING_CONFIG"
+                    }
+                    repository.updateViolationReport(
+                        initialReport.copy(
+                            audioFilePath = audioFile?.absolutePath ?: "",
+                            webhookStatus = newStatus
+                        )
+                    )
+                    if (!state.prefs.lowRamMode) {
+                        voiceAlertManager.speak(summaryAr)
+                    }
+                }
+                _events.tryEmit(UiEvent.ErrorToast("message_blocked"))
+                return
+            }
+        }
+
         viewModelScope.launch {
             repository.sendMessage(
                 channelId = channel.id,
@@ -726,9 +795,62 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         _dismissedAnnouncementId.value = id
     }
 
+    // Moderation & Voice Alerts (Developer Panel)
+    fun playVoiceAlert(report: ViolationReportEntity) {
+        voiceAlertManager.speak(report.spokenSummaryAr)
+        _events.tryEmit(UiEvent.Toast("playing_voice_alert"))
+    }
+
+    fun addBlockedWord(rawWord: String) {
+        val clean = rawWord.trim()
+        if (clean.isEmpty()) return
+        val current = uiState.value.blockedWords
+        if (current.any { it.equals(clean, ignoreCase = true) }) return
+        val updatedCsv = ProfanityFilter.serializeWordList(current + clean)
+        viewModelScope.launch {
+            preferences.setBlockedWordsCsv(updatedCsv)
+            _events.tryEmit(UiEvent.Toast("word_added"))
+        }
+    }
+
+    fun removeBlockedWord(word: String) {
+        val updated = uiState.value.blockedWords.filterNot { it.equals(word, ignoreCase = true) }
+        viewModelScope.launch {
+            preferences.setBlockedWordsCsv(ProfanityFilter.serializeWordList(updated))
+        }
+    }
+
+    fun resetBlockedWords() {
+        viewModelScope.launch {
+            preferences.setBlockedWordsCsv(ProfanityFilter.serializeWordList(ProfanityFilter.defaultBlockedWords))
+            _events.tryEmit(UiEvent.Toast("words_reset"))
+        }
+    }
+
+    fun saveWhatsAppAlertNumber(phone: String) {
+        val cleaned = phone.trim().ifEmpty { WhatsAppWebhookClient.DEFAULT_ALERT_PHONE }
+        viewModelScope.launch {
+            preferences.setWhatsAppAlertNumber(cleaned)
+            _events.tryEmit(UiEvent.Toast("whatsapp_saved"))
+        }
+    }
+
+    fun deleteViolationReport(reportId: String) {
+        viewModelScope.launch {
+            repository.deleteViolationReport(reportId)
+        }
+    }
+
+    fun clearAllViolationReports() {
+        viewModelScope.launch {
+            repository.clearAllViolations()
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         micJob?.cancel()
         voiceAudioManager.stopMonitoring()
+        voiceAlertManager.shutdown()
     }
 }
