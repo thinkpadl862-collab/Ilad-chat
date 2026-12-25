@@ -1,0 +1,441 @@
+package com.example.data
+
+import com.example.data.local.AnnouncementEntity
+import com.example.data.local.AppDatabase
+import com.example.data.local.ChannelEntity
+import com.example.data.local.MessageEntity
+import com.example.data.local.ServerEntity
+import com.example.data.local.UserEntity
+import com.example.data.model.ChannelType
+import com.example.data.model.PremiumPlan
+import com.example.data.model.UserStatus
+import kotlinx.coroutines.flow.Flow
+import java.security.MessageDigest
+import java.util.UUID
+
+sealed class AuthResult {
+    data class Success(val user: UserEntity) : AuthResult()
+    data class Error(val code: String) : AuthResult()
+}
+
+class DardaRepository(private val db: AppDatabase) {
+    private val userDao = db.userDao()
+    private val serverDao = db.serverDao()
+    private val channelDao = db.channelDao()
+    private val messageDao = db.messageDao()
+    private val announcementDao = db.announcementDao()
+
+    val allUsers: Flow<List<UserEntity>> = userDao.observeAllUsers()
+    val allServers: Flow<List<ServerEntity>> = serverDao.observeAllServers()
+    val joinedServers: Flow<List<ServerEntity>> = serverDao.observeJoinedServers()
+    val allChannels: Flow<List<ChannelEntity>> = channelDao.observeAllChannels()
+    val allMessages: Flow<List<MessageEntity>> = messageDao.observeAllMessages()
+    val queuedMessages: Flow<List<MessageEntity>> = messageDao.observeQueuedMessages()
+    val queuedCount: Flow<Int> = messageDao.observeQueuedCount()
+    val activeAnnouncement: Flow<AnnouncementEntity?> = announcementDao.observeActiveAnnouncement()
+
+    fun observeUser(id: String): Flow<UserEntity?> = userDao.observeUserById(id)
+
+    fun observeMessagesForChannel(channelId: String): Flow<List<MessageEntity>> =
+        messageDao.observeMessagesForChannel(channelId)
+
+    fun hashPassword(raw: String): String {
+        val salted = "darda_v1_salt::$raw"
+        val digest = MessageDigest.getInstance("SHA-256").digest(salted.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun ensureSeeded() {
+        if (userDao.countUsers() == 0) {
+            val now = System.currentTimeMillis()
+            val seedUsers = listOf(
+                UserEntity(
+                    id = "user_youssef",
+                    username = "youssef_ma",
+                    displayName = "Youssef",
+                    passwordHash = hashPassword("1234"),
+                    avatarColorHex = "#E5253A",
+                    status = UserStatus.ONLINE.key,
+                    bio = "Casablanca gamer • Valorant & Rocket League • Darija/EN",
+                    premiumPlan = PremiumPlan.NONE.key,
+                    premiumExpiresAt = 0L,
+                    customBadge = "PRO",
+                    bannerPreset = "crimson_wave",
+                    createdAt = now - 86_400_000L * 10
+                ),
+                UserEntity(
+                    id = "user_sara",
+                    username = "sara_casa",
+                    displayName = "Sara K.",
+                    passwordHash = hashPassword("demo_sara"),
+                    avatarColorHex = "#FFFFFF",
+                    status = UserStatus.ONLINE.key,
+                    bio = "UI designer & night squad leader",
+                    premiumPlan = PremiumPlan.YEAR_1.key,
+                    premiumExpiresAt = now + 86_400_000L * 320,
+                    customBadge = "VIP",
+                    bannerPreset = "zellige_pulse",
+                    createdAt = now - 86_400_000L * 8
+                ),
+                UserEntity(
+                    id = "user_amine",
+                    username = "amine_rb",
+                    displayName = "Amine",
+                    passwordHash = hashPassword("demo_amine"),
+                    avatarColorHex = "#10B981",
+                    status = UserStatus.BUSY.key,
+                    bio = "In ranked match — ping me on #valorant-lfg",
+                    premiumPlan = PremiumPlan.MONTH_2.key,
+                    premiumExpiresAt = now + 86_400_000L * 45,
+                    customBadge = "OG",
+                    bannerPreset = "studio_wave",
+                    createdAt = now - 86_400_000L * 6
+                ),
+                UserEntity(
+                    id = "user_omar",
+                    username = "omar_atlas",
+                    displayName = "Omar",
+                    passwordHash = hashPassword("demo_omar"),
+                    avatarColorHex = "#F59E0B",
+                    status = UserStatus.INVISIBLE.key,
+                    bio = "Android dev & sound engineer",
+                    premiumPlan = PremiumPlan.NONE.key,
+                    premiumExpiresAt = 0L,
+                    customBadge = "ATLAS",
+                    bannerPreset = "none",
+                    createdAt = now - 86_400_000L * 4
+                )
+            )
+            userDao.insertAllIgnore(seedUsers)
+        }
+
+        if (serverDao.countServers() == 0) {
+            val now = System.currentTimeMillis()
+            val servers = listOf(
+                ServerEntity(
+                    id = "srv_casa",
+                    name = "Casa Gamers",
+                    shortCode = "CG",
+                    accentColorHex = "#E5253A",
+                    description = "Moroccan gaming hub • Low-RAM squads & night vocal lobbies",
+                    inviteCode = "CASA-26",
+                    ownerId = "user_sara",
+                    isJoined = true,
+                    createdAt = now - 86_400_000L * 9
+                ),
+                ServerEntity(
+                    id = "srv_dev",
+                    name = "Darija Dev",
+                    shortCode = "DD",
+                    accentColorHex = "#3B82F6",
+                    description = "Code, Kotlin, Web & hardware chat in Darija",
+                    inviteCode = "DEV-MA",
+                    ownerId = "user_amine",
+                    isJoined = true,
+                    createdAt = now - 86_400_000L * 7
+                ),
+                ServerEntity(
+                    id = "srv_atlas",
+                    name = "Atlas Café",
+                    shortCode = "AC",
+                    accentColorHex = "#10B981",
+                    description = "Chill voice rooms, music vibes & late night talks",
+                    inviteCode = "ATLAS-9",
+                    ownerId = "user_omar",
+                    isJoined = false,
+                    createdAt = now - 86_400_000L * 5
+                )
+            )
+            serverDao.insertAllIgnore(servers)
+
+            val channels = listOf(
+                ChannelEntity("ch_casa_gen", "srv_casa", "general", ChannelType.TEXT.key, "Marhba bikoum • Welcome to Casa Gamers!", 64, now - 800_000L),
+                ChannelEntity("ch_casa_lfg", "srv_casa", "valorant-lfg", ChannelType.TEXT.key, "Find teammates for ranked matches", 64, now - 700_000L),
+                ChannelEntity("ch_casa_media", "srv_casa", "clips-media", ChannelType.TEXT.key, "Share game highlights & setups", 64, now - 600_000L),
+                ChannelEntity("vc_casa_main", "srv_casa", "Main Lobby", ChannelType.VOICE.key, "Daily chill & squad voice room", 64, now - 500_000L),
+                ChannelEntity("vc_casa_rank", "srv_casa", "Rank Push HD", ChannelType.VOICE.key, "Low-latency tactical comms", 192, now - 400_000L),
+
+                ChannelEntity("ch_dev_darija", "srv_dev", "chat-darija", ChannelType.TEXT.key, "Tech talk & projects in Moroccan Darija", 64, now - 300_000L),
+                ChannelEntity("ch_dev_android", "srv_dev", "android-kotlin", ChannelType.TEXT.key, "Compose, Gradle & performance tips", 64, now - 250_000L),
+                ChannelEntity("vc_dev_chill", "srv_dev", "Code & Chill", ChannelType.VOICE.key, "Coworking voice studio", 192, now - 200_000L),
+
+                ChannelEntity("ch_atlas_salaam", "srv_atlas", "salaam", ChannelType.TEXT.key, "Say hi & meet the community", 64, now - 150_000L),
+                ChannelEntity("vc_atlas_sawt", "srv_atlas", "Sawt Night", ChannelType.VOICE.key, "Evening acoustic & hangout room", 192, now - 100_000L)
+            )
+            channelDao.insertAllIgnore(channels)
+
+            val messages = listOf(
+                MessageEntity(
+                    id = "msg_1",
+                    channelId = "ch_casa_gen",
+                    serverId = "srv_casa",
+                    senderId = "user_sara",
+                    senderName = "Sara K.",
+                    senderAvatarColor = "#FFFFFF",
+                    senderBadge = "VIP",
+                    content = "Marhba bikoum f Imad Chat! Turn on Low-RAM Mode in Settings if you're gaming on a light device.",
+                    timestamp = now - 3_600_000L * 4
+                ),
+                MessageEntity(
+                    id = "msg_2",
+                    channelId = "ch_casa_gen",
+                    serverId = "srv_casa",
+                    senderId = "user_amine",
+                    senderName = "Amine",
+                    senderAvatarColor = "#10B981",
+                    senderBadge = "OG",
+                    content = "سلام الخوت! شكون واجد لشي ماتش فـ Main Lobby هاد الليلة؟",
+                    timestamp = now - 3_600_000L * 2
+                ),
+                MessageEntity(
+                    id = "msg_3",
+                    channelId = "ch_casa_gen",
+                    serverId = "srv_casa",
+                    senderId = "user_youssef",
+                    senderName = "Youssef",
+                    senderAvatarColor = "#E5253A",
+                    senderBadge = "",
+                    content = "Safi ana jay daba — give me 5 minutes!",
+                    timestamp = now - 3_600_000L
+                ),
+                MessageEntity(
+                    id = "msg_4",
+                    channelId = "ch_casa_lfg",
+                    serverId = "srv_casa",
+                    senderId = "user_amine",
+                    senderName = "Amine",
+                    senderAvatarColor = "#10B981",
+                    senderBadge = "OG",
+                    content = "LF2 Gold/Plat • EU Paris server • Mic required in Rank Push HD.",
+                    timestamp = now - 1_800_000L
+                ),
+                MessageEntity(
+                    id = "msg_5",
+                    channelId = "ch_dev_darija",
+                    serverId = "srv_dev",
+                    senderId = "user_omar",
+                    senderName = "Omar",
+                    senderAvatarColor = "#F59E0B",
+                    senderBadge = "",
+                    content = "تقدر تبدل بين العربية (RTL) والإنجليزية من الإعدادات فـ أي وقت!",
+                    timestamp = now - 2_400_000L
+                )
+            )
+            messageDao.insertAllIgnore(messages)
+        }
+    }
+
+    suspend fun login(username: String, password: String): AuthResult {
+        val cleanUser = username.trim().removePrefix("@")
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            return AuthResult.Error("empty_fields")
+        }
+        val existing = userDao.findByUsername(cleanUser) ?: return AuthResult.Error("user_not_found")
+        if (existing.passwordHash != hashPassword(password)) {
+            return AuthResult.Error("wrong_password")
+        }
+        return AuthResult.Success(existing)
+    }
+
+    suspend fun signUp(displayName: String, username: String, password: String, avatarColorHex: String): AuthResult {
+        val cleanName = displayName.trim()
+        val cleanUser = username.trim().removePrefix("@").lowercase().replace(" ", "_")
+        if (cleanName.isEmpty() || cleanUser.length < 3 || password.length < 4) {
+            return AuthResult.Error("invalid_signup")
+        }
+        if (userDao.findByUsername(cleanUser) != null) {
+            return AuthResult.Error("username_taken")
+        }
+        val newUser = UserEntity(
+            id = "user_${UUID.randomUUID().toString().take(8)}",
+            username = cleanUser,
+            displayName = cleanName,
+            passwordHash = hashPassword(password),
+            avatarColorHex = avatarColorHex,
+            status = UserStatus.ONLINE.key,
+            bio = "",
+            premiumPlan = PremiumPlan.NONE.key,
+            createdAt = System.currentTimeMillis()
+        )
+        userDao.upsertUser(newUser)
+        return AuthResult.Success(newUser)
+    }
+
+    suspend fun updateProfile(
+        userId: String,
+        displayName: String,
+        username: String,
+        avatarColorHex: String,
+        avatarUrl: String,
+        status: UserStatus,
+        bio: String,
+        customBadge: String,
+        bannerPreset: String
+    ): AuthResult {
+        val existing = userDao.findById(userId) ?: return AuthResult.Error("user_not_found")
+        val cleanUser = username.trim().removePrefix("@").lowercase().replace(" ", "_")
+        val conflict = userDao.findByUsername(cleanUser)
+        if (conflict != null && conflict.id != userId) {
+            return AuthResult.Error("username_taken")
+        }
+        val updated = existing.copy(
+            displayName = displayName.trim().ifEmpty { existing.displayName },
+            username = cleanUser.ifEmpty { existing.username },
+            avatarColorHex = avatarColorHex,
+            avatarUrl = avatarUrl.trim(),
+            status = status.key,
+            bio = bio.trim(),
+            customBadge = if (existing.hasActivePremium) customBadge else existing.customBadge,
+            bannerPreset = if (existing.hasActivePremium) bannerPreset else existing.bannerPreset
+        )
+        userDao.updateUser(updated)
+        return AuthResult.Success(updated)
+    }
+
+    suspend fun setUserPremiumPlan(userId: String, plan: PremiumPlan): UserEntity? {
+        val existing = userDao.findById(userId) ?: return null
+        val expiresAt = if (plan == PremiumPlan.NONE) {
+            0L
+        } else {
+            System.currentTimeMillis() + plan.durationDays * 86_400_000L
+        }
+        val updated = existing.copy(
+            premiumPlan = plan.key,
+            premiumExpiresAt = expiresAt
+        )
+        userDao.updateUser(updated)
+        return updated
+    }
+
+    suspend fun createServer(name: String, accentColorHex: String, description: String, ownerId: String): ServerEntity {
+        val cleanName = name.trim()
+        val shortCode = cleanName
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifEmpty { cleanName.take(2).uppercase() }
+        val serverId = "srv_${UUID.randomUUID().toString().take(8)}"
+        val inviteCode = "${shortCode.take(2).uppercase()}-${(1000..9999).random()}"
+        val server = ServerEntity(
+            id = serverId,
+            name = cleanName,
+            shortCode = shortCode.take(3),
+            accentColorHex = accentColorHex,
+            description = description.trim(),
+            inviteCode = inviteCode,
+            ownerId = ownerId,
+            isJoined = true,
+            createdAt = System.currentTimeMillis()
+        )
+        serverDao.upsertServer(server)
+        // Add default text & voice channels
+        channelDao.upsertChannel(
+            ChannelEntity(
+                id = "ch_${UUID.randomUUID().toString().take(8)}",
+                serverId = serverId,
+                name = "general",
+                type = ChannelType.TEXT.key,
+                topic = "Welcome to $cleanName"
+            )
+        )
+        channelDao.upsertChannel(
+            ChannelEntity(
+                id = "vc_${UUID.randomUUID().toString().take(8)}",
+                serverId = serverId,
+                name = "Voice Lounge",
+                type = ChannelType.VOICE.key,
+                topic = "Main vocal room",
+                bitrateKbps = 64
+            )
+        )
+        return server
+    }
+
+    suspend fun joinServerById(serverId: String) {
+        serverDao.setJoined(serverId, true)
+    }
+
+    suspend fun joinServerByInvite(code: String): ServerEntity? {
+        val server = serverDao.findByInviteCode(code.trim()) ?: return null
+        serverDao.setJoined(server.id, true)
+        return server
+    }
+
+    suspend fun createChannel(
+        serverId: String,
+        name: String,
+        type: ChannelType,
+        topic: String,
+        bitrateKbps: Int
+    ): ChannelEntity {
+        val cleanName = if (type == ChannelType.TEXT) {
+            name.trim().lowercase().replace(" ", "-").ifEmpty { "new-channel" }
+        } else {
+            name.trim().ifEmpty { "New Vocal" }
+        }
+        val channel = ChannelEntity(
+            id = "${if (type == ChannelType.TEXT) "ch" else "vc"}_${UUID.randomUUID().toString().take(8)}",
+            serverId = serverId,
+            name = cleanName,
+            type = type.key,
+            topic = topic.trim(),
+            bitrateKbps = bitrateKbps,
+            createdAt = System.currentTimeMillis()
+        )
+        channelDao.upsertChannel(channel)
+        return channel
+    }
+
+    suspend fun sendMessage(
+        channelId: String,
+        serverId: String,
+        sender: UserEntity,
+        content: String,
+        attachmentLabel: String = "",
+        attachmentSizeMb: Double = 0.0,
+        attachmentUri: String = "",
+        queuedOffline: Boolean = false
+    ) {
+        val msg = MessageEntity(
+            id = "msg_${UUID.randomUUID().toString().take(8)}",
+            channelId = channelId,
+            serverId = serverId,
+            senderId = sender.id,
+            senderName = sender.displayName,
+            senderAvatarColor = sender.avatarColorHex,
+            senderAvatarUrl = sender.avatarUrl,
+            senderBadge = if (sender.hasActivePremium) sender.customBadge else "",
+            content = content.trim(),
+            attachmentLabel = attachmentLabel,
+            attachmentSizeMb = attachmentSizeMb,
+            attachmentUri = attachmentUri,
+            isQueuedOffline = queuedOffline,
+            timestamp = System.currentTimeMillis()
+        )
+        messageDao.insertMessage(msg)
+    }
+
+    suspend fun flushOfflineQueue(): Int = messageDao.flushOfflineQueue()
+
+    suspend fun deleteMessage(messageId: String) = messageDao.deleteMessage(messageId)
+
+    suspend fun publishAnnouncement(text: String, authorName: String) {
+        announcementDao.deactivateAll()
+        if (text.isNotBlank()) {
+            announcementDao.insertAnnouncement(
+                AnnouncementEntity(
+                    id = "ann_${UUID.randomUUID().toString().take(8)}",
+                    text = text.trim(),
+                    authorName = authorName,
+                    isActive = true,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun clearAnnouncement() {
+        announcementDao.deactivateAll()
+    }
+}

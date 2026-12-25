@@ -1,0 +1,6 @@
+{
+  "name": "Imad Chat",
+  "description": "Lightweight chat and voice app with Arabic RTL (Darija), English toggle, low-RAM gaming mode, local accounts, Premium plans in DH, and hidden Developer panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
