@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.MoroccanBeatPlayer
 import com.example.audio.NetworkMonitor
 import com.example.audio.VoiceAudioManager
 import com.example.data.AuthResult
@@ -14,14 +15,20 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.ChannelEntity
 import com.example.data.local.MessageEntity
+import com.example.data.local.MusicTrackEntity
+import com.example.data.local.ReelCommentEntity
+import com.example.data.local.ReelEntity
 import com.example.data.local.ServerEntity
+import com.example.data.local.StoryEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.UserPrefs
 import com.example.data.local.ViolationReportEntity
 import com.example.data.model.AppScreen
 import com.example.data.model.AudioOutputDevice
 import com.example.data.model.ChannelType
+import com.example.data.model.MainTab
 import com.example.data.model.PremiumPlan
+import com.example.data.model.StoryBgPalette
 import com.example.data.model.UserStatus
 import com.example.data.model.VoiceRoomParticipant
 import com.example.moderation.ProfanityFilter
@@ -81,7 +88,12 @@ data class MainUiState(
     val pendingAttachment: PendingAttachment? = null,
     val isDeveloperUnlocked: Boolean = false,
     val authErrorCode: String? = null,
-    val violationReports: List<ViolationReportEntity> = emptyList()
+    val violationReports: List<ViolationReportEntity> = emptyList(),
+    val activeMainTab: MainTab = MainTab.CHAT,
+    val reels: List<ReelEntity> = emptyList(),
+    val reelComments: List<ReelCommentEntity> = emptyList(),
+    val stories: List<StoryEntity> = emptyList(),
+    val musicTracks: List<MusicTrackEntity> = emptyList()
 ) {
     val blockedWords: List<String>
         get() = ProfanityFilter.parseWordList(prefs.blockedWordsCsv)
@@ -163,6 +175,7 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     private val networkMonitor = NetworkMonitor(application)
     private val voiceAudioManager = VoiceAudioManager(application)
     private val voiceAlertManager = VoiceAlertManager(application)
+    private val moroccanBeatPlayer = MoroccanBeatPlayer(application)
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -188,8 +201,25 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val screen: AppScreen = AppScreen.AUTH,
         val backStack: List<AppScreen> = emptyList(),
         val selectedServerId: String? = null,
-        val selectedChannelId: String? = null
+        val selectedChannelId: String? = null,
+        val activeMainTab: MainTab = MainTab.CHAT
     )
+
+    private data class MediaBundle(
+        val reels: List<ReelEntity> = emptyList(),
+        val reelComments: List<ReelCommentEntity> = emptyList(),
+        val stories: List<StoryEntity> = emptyList(),
+        val musicTracks: List<MusicTrackEntity> = emptyList()
+    )
+
+    private val mediaBundleFlow = combine(
+        repository.allReels,
+        repository.allReelComments,
+        repository.activeStories,
+        repository.allMusicTracks
+    ) { reels, comments, stories, tracks ->
+        MediaBundle(reels, comments, stories, tracks)
+    }
 
     private val dataBundleFlow = combine(
         combine(
@@ -199,11 +229,12 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             repository.allMessages,
             repository.activeAnnouncement
         ) { users, servers, channels, messages, announcement ->
-            DataBundle(users, servers, channels, messages, announcement, emptyList())
+            DataBundle(users, servers, channels, messages, announcement, emptyList(), MediaBundle())
         },
-        repository.allViolationReports
-    ) { bundle, reports ->
-        bundle.copy(violationReports = reports)
+        repository.allViolationReports,
+        mediaBundleFlow
+    ) { bundle, reports, media ->
+        bundle.copy(violationReports = reports, media = media)
     }
 
     private val localBundleFlow = combine(
@@ -273,7 +304,12 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             pendingAttachment = local.attachment,
             isDeveloperUnlocked = status.devUnlocked,
             authErrorCode = local.authError,
-            violationReports = data.violationReports
+            violationReports = data.violationReports,
+            activeMainTab = local.nav.activeMainTab,
+            reels = data.media.reels,
+            reelComments = data.media.reelComments,
+            stories = data.media.stories,
+            musicTracks = data.media.musicTracks
         )
     }.stateIn(
         scope = viewModelScope,
@@ -287,7 +323,8 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val channels: List<ChannelEntity>,
         val messages: List<MessageEntity>,
         val announcement: AnnouncementEntity?,
-        val violationReports: List<ViolationReportEntity>
+        val violationReports: List<ViolationReportEntity>,
+        val media: MediaBundle
     )
 
     private data class LocalBundle(
@@ -309,6 +346,7 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+            repository.purgeExpiredStories()
             _isInitialized.value = true
         }
         viewModelScope.launch {
@@ -368,8 +406,16 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     fun selectChannel(channelId: String) {
         _navState.value = _navState.value.copy(
             selectedChannelId = channelId,
+            activeMainTab = MainTab.CHAT,
             screen = AppScreen.MAIN
         )
+    }
+
+    fun selectMainTab(tab: MainTab) {
+        if (tab != MainTab.CHAT) {
+            moroccanBeatPlayer.stop()
+        }
+        _navState.value = _navState.value.copy(activeMainTab = tab)
     }
 
     // Auth
@@ -847,10 +893,227 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Reels
+    fun toggleReelLike(reel: ReelEntity) {
+        viewModelScope.launch {
+            repository.toggleReelLike(reel)
+        }
+    }
+
+    fun addReelComment(reelId: String, content: String) {
+        val user = uiState.value.currentUser ?: return
+        if (content.isBlank()) return
+        viewModelScope.launch {
+            repository.addReelComment(
+                reelId = reelId,
+                authorName = user.displayName,
+                authorUsername = user.username,
+                content = content
+            )
+        }
+    }
+
+    fun shareReelToRoom(reel: ReelEntity, server: ServerEntity, channel: ChannelEntity) {
+        val user = uiState.value.currentUser ?: return
+        val linkPart = if (reel.videoUrl.isNotBlank()) "\n${reel.videoUrl}" else ""
+        val formatted = "🎬 Reel · ${reel.creatorName} (${reel.category})\n${reel.title}$linkPart"
+        viewModelScope.launch {
+            repository.sendMessage(
+                channelId = channel.id,
+                serverId = server.id,
+                sender = user,
+                content = formatted,
+                queuedOffline = !uiState.value.isEffectivelyOnline
+            )
+            _events.tryEmit(UiEvent.Toast("reel_shared"))
+        }
+    }
+
+    fun upsertReel(
+        id: String?,
+        title: String,
+        creatorName: String,
+        category: String,
+        videoUrl: String,
+        caption: String
+    ) {
+        val existing = id?.let { targetId -> uiState.value.reels.firstOrNull { it.id == targetId } }
+        val sourceType = repository.detectReelSourceType(videoUrl)
+        val accent = when (category) {
+            "Bilal Frayha" -> "#E5253A"
+            "Raw Souelt" -> "#2563EB"
+            else -> "#D97706"
+        }
+        val entity = ReelEntity(
+            id = existing?.id ?: "reel_${UUID.randomUUID().toString().take(8)}",
+            title = title.trim().ifEmpty { "$category Clip" },
+            creatorName = creatorName.trim().ifEmpty { category },
+            category = category,
+            videoUrl = videoUrl.trim(),
+            sourceType = sourceType,
+            accentColorHex = existing?.accentColorHex ?: accent,
+            caption = caption.trim(),
+            likesCount = existing?.likesCount ?: 0,
+            isLikedByMe = existing?.isLikedByMe ?: false,
+            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.upsertReel(entity)
+        }
+    }
+
+    fun deleteReel(reelId: String) {
+        viewModelScope.launch {
+            repository.deleteReel(reelId)
+        }
+    }
+
+    // Stories with Moroccan Music (24h auto-expiration)
+    fun createStory(
+        mediaType: String,
+        mediaUri: String,
+        textContent: String,
+        bgHex: String,
+        track: MusicTrackEntity?,
+        customAudioUri: String,
+        clipStartSec: Int
+    ) {
+        val user = uiState.value.currentUser ?: return
+        val now = System.currentTimeMillis()
+        val cleanCustom = customAudioUri.trim()
+        val story = StoryEntity(
+            id = "st_${UUID.randomUUID().toString().take(8)}",
+            userId = user.id,
+            username = user.username,
+            displayName = user.displayName,
+            avatarColorHex = user.avatarColorHex,
+            mediaType = mediaType,
+            mediaUri = mediaUri.trim(),
+            textContent = textContent.trim(),
+            bgColorHex = bgHex.ifBlank { StoryBgPalette.first() },
+            musicTrackId = track?.id ?: "",
+            musicTitle = when {
+                cleanCustom.isNotBlank() -> "Custom Audio"
+                track != null -> track.title
+                else -> ""
+            },
+            musicGenre = when {
+                cleanCustom.isNotBlank() -> "Custom"
+                track != null -> track.genre
+                else -> ""
+            },
+            musicCustomUri = cleanCustom.ifBlank { track?.audioUrl ?: "" },
+            clipStartSec = clipStartSec.coerceIn(0, 45),
+            clipDurationSec = 15,
+            isViewed = false,
+            createdAt = now,
+            expiresAt = now + 24L * 60L * 60L * 1000L
+        )
+        viewModelScope.launch {
+            repository.purgeExpiredStories()
+            repository.createStory(story)
+            _events.tryEmit(UiEvent.Toast("story_posted"))
+        }
+    }
+
+    fun markStoryViewed(storyId: String) {
+        viewModelScope.launch {
+            repository.markStoryViewed(storyId)
+        }
+    }
+
+    fun deleteStory(storyId: String) {
+        viewModelScope.launch {
+            repository.deleteStory(storyId)
+        }
+    }
+
+    fun playStoryAudio(story: StoryEntity) {
+        val track = uiState.value.musicTracks.firstOrNull { it.id == story.musicTrackId }
+        val resolvedUri = story.musicCustomUri.ifBlank { track?.audioUrl ?: "" }
+        moroccanBeatPlayer.play(
+            trackKey = "story_${story.id}",
+            genre = story.musicGenre,
+            audioUri = resolvedUri,
+            bpm = track?.bpm ?: 112,
+            startSec = story.clipStartSec
+        )
+    }
+
+    fun previewMusicTrack(track: MusicTrackEntity, customUri: String = "", startSec: Int = 0) {
+        moroccanBeatPlayer.setMuted(false)
+        moroccanBeatPlayer.play(
+            trackKey = "preview_${track.id}_${customUri.hashCode()}",
+            genre = track.genre,
+            audioUri = customUri.ifBlank { track.audioUrl },
+            bpm = track.bpm,
+            startSec = startSec
+        )
+    }
+
+    fun setStoryAudioMuted(muted: Boolean) {
+        moroccanBeatPlayer.setMuted(muted)
+    }
+
+    fun stopStoryAudio() {
+        moroccanBeatPlayer.stop()
+    }
+
+    fun sendQuickStoryReply(story: StoryEntity, emoji: String) {
+        val state = uiState.value
+        val targetChannel = state.serverChannels.firstOrNull { it.type == ChannelType.TEXT.key }
+            ?: state.allChannels.firstOrNull { it.type == ChannelType.TEXT.key }
+            ?: return
+        val targetServer = state.allServers.firstOrNull { it.id == targetChannel.serverId } ?: return
+        val user = state.currentUser ?: return
+        viewModelScope.launch {
+            repository.sendMessage(
+                channelId = targetChannel.id,
+                serverId = targetServer.id,
+                sender = user,
+                content = "↩️ Story (@${story.username}): $emoji",
+                queuedOffline = !state.isEffectivelyOnline
+            )
+            _events.tryEmit(UiEvent.Toast("story_reply_sent"))
+        }
+    }
+
+    // Music Tracks (Developer Panel)
+    fun upsertMusicTrack(
+        id: String?,
+        title: String,
+        artist: String,
+        genre: String,
+        audioUrl: String,
+        bpm: Int
+    ) {
+        val existing = id?.let { targetId -> uiState.value.musicTracks.firstOrNull { it.id == targetId } }
+        val track = MusicTrackEntity(
+            id = existing?.id ?: "trk_${UUID.randomUUID().toString().take(8)}",
+            title = title.trim().ifEmpty { "$genre Beat" },
+            artist = artist.trim().ifEmpty { "Moroccan Vibes" },
+            genre = genre,
+            audioUrl = audioUrl.trim(),
+            bpm = bpm.coerceIn(70, 155),
+            isPreset = existing?.isPreset ?: false,
+            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.upsertMusicTrack(track)
+        }
+    }
+
+    fun deleteMusicTrack(trackId: String) {
+        viewModelScope.launch {
+            repository.deleteMusicTrack(trackId)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         micJob?.cancel()
         voiceAudioManager.stopMonitoring()
         voiceAlertManager.shutdown()
+        moroccanBeatPlayer.stop()
     }
 }

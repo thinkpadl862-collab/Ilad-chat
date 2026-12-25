@@ -142,3 +142,35 @@ data class VoiceRoomParticipant(
     val isDeafened: Boolean = false,
     val badge: String = ""
 )
+
+enum class MainTab {
+    CHAT,
+    REELS
+}
+
+object ReelCategories {
+    const val ALL = "الكل"
+    const val BILAL_FRAYHA = "Bilal Frayha"
+    const val RAW_SOUELT = "Raw Souelt"
+    const val MOROCCAN_MEMES = "ميمز مغربية"
+
+    val filterList = listOf(ALL, BILAL_FRAYHA, RAW_SOUELT, MOROCCAN_MEMES)
+    val creatorCategories = listOf(BILAL_FRAYHA, RAW_SOUELT, MOROCCAN_MEMES)
+}
+
+val StoryBgPalette = listOf(
+    "#E5253A", // Crimson
+    "#141418", // Obsidian
+    "#B3192B", // Deep Morocco Red
+    "#10B981", // Atlas Emerald
+    "#2563EB", // Chefchaouen Blue
+    "#D97706"  // Marrakesh Amber
+)
+
+val MusicGenres = listOf(
+    "Chaabi",
+    "Rai",
+    "Moroccan Rap",
+    "Gnawa",
+    "Custom"
+)

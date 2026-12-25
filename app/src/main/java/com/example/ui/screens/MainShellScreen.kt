@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +36,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,7 +46,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,9 +59,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ChannelEntity
+import com.example.data.local.MusicTrackEntity
+import com.example.data.local.ReelEntity
+import com.example.data.local.ServerEntity
+import com.example.data.local.StoryEntity
 import com.example.data.model.AppScreen
 import com.example.data.model.AudioOutputDevice
 import com.example.data.model.ChannelType
+import com.example.data.model.MainTab
 import com.example.ui.MainUiState
 import com.example.ui.components.AnnouncementBannerBar
 import com.example.ui.components.PremiumBadgePill
@@ -88,12 +103,27 @@ fun MainShellScreen(
     onToggleHdAudio: () -> Unit,
     onToggleScreenShare: () -> Unit,
     onNavigate: (AppScreen) -> Unit,
-    onDismissAnnouncement: (String) -> Unit
+    onDismissAnnouncement: (String) -> Unit,
+    onSelectMainTab: (MainTab) -> Unit,
+    onToggleReelLike: (ReelEntity) -> Unit,
+    onAddReelComment: (String, String) -> Unit,
+    onShareReelToRoom: (ReelEntity, ServerEntity, ChannelEntity) -> Unit,
+    onAddReel: (String, String, String, String, String) -> Unit,
+    onCreateStory: (String, String, String, String, MusicTrackEntity?, String, Int) -> Unit,
+    onMarkStoryViewed: (String) -> Unit,
+    onPlayStoryAudio: (StoryEntity) -> Unit,
+    onPreviewMusicTrack: (MusicTrackEntity, String, Int) -> Unit,
+    onToggleStoryAudioMute: (Boolean) -> Unit,
+    onStopStoryAudio: () -> Unit,
+    onQuickStoryReply: (StoryEntity, String) -> Unit,
+    onDeleteStory: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val currentUser = state.currentUser ?: return
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var showCreateStoryDialog by remember { mutableStateOf(false) }
+    var activeStoryViewerIndex by remember { mutableStateOf<Int?>(null) }
 
     val sidebarContent: @Composable () -> Unit = {
         ServerChannelPanel(
@@ -155,20 +185,36 @@ fun MainShellScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val isVoice = activeChannel?.type == ChannelType.VOICE.key
-                                Icon(
-                                    imageVector = if (isVoice) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Tag,
-                                    contentDescription = null,
-                                    tint = if (isVoice) StatusOnline else DardaCrimson,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = activeChannel?.name ?: strings.appName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (state.activeMainTab == MainTab.REELS) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VideoLibrary,
+                                        contentDescription = null,
+                                        tint = DardaCrimson,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = strings.tabReels,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    val isVoice = activeChannel?.type == ChannelType.VOICE.key
+                                    Icon(
+                                        imageVector = if (isVoice) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Tag,
+                                        contentDescription = null,
+                                        tint = if (isVoice) StatusOnline else DardaCrimson,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = activeChannel?.name ?: strings.appName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         },
                         actions = {
@@ -229,6 +275,44 @@ fun MainShellScreen(
                         )
                     }
                 }
+            },
+            bottomBar = {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        NavigationBarItem(
+                            selected = state.activeMainTab == MainTab.CHAT,
+                            onClick = { onSelectMainTab(MainTab.CHAT) },
+                            icon = { Icon(Icons.Rounded.Forum, contentDescription = strings.tabChat) },
+                            label = { Text(strings.tabChat, fontWeight = FontWeight.Bold) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = DardaCrimson,
+                                indicatorColor = DardaCrimson,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.testTag("nav_tab_chat")
+                        )
+                        NavigationBarItem(
+                            selected = state.activeMainTab == MainTab.REELS,
+                            onClick = { onSelectMainTab(MainTab.REELS) },
+                            icon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = strings.tabReels) },
+                            label = { Text(strings.tabReels, fontWeight = FontWeight.Bold) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = DardaCrimson,
+                                indicatorColor = DardaCrimson,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.testTag("nav_tab_reels")
+                        )
+                    }
+                }
             }
         ) { padding ->
             Box(
@@ -236,48 +320,75 @@ fun MainShellScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                when {
-                    activeChannel == null -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(strings.noMessagesYet, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.activeMainTab == MainTab.REELS) {
+                    ReelsScreen(
+                        reels = state.reels,
+                        allComments = state.reelComments,
+                        servers = state.allServers,
+                        channels = state.allChannels,
+                        lowRamMode = state.prefs.lowRamMode,
+                        onToggleLike = onToggleReelLike,
+                        onAddComment = onAddReelComment,
+                        onShareToRoom = onShareReelToRoom,
+                        onAddReel = onAddReel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        StoriesBar(
+                            stories = state.stories,
+                            currentUser = currentUser,
+                            lowRamMode = state.prefs.lowRamMode,
+                            onCreateStory = { showCreateStoryDialog = true },
+                            onOpenStory = { idx -> activeStoryViewerIndex = idx }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                activeChannel == null -> {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(strings.noMessagesYet, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                activeChannel.type == ChannelType.VOICE.key -> {
+                                    VoiceRoomContent(
+                                        channel = activeChannel,
+                                        participants = state.voiceParticipants,
+                                        currentUser = currentUser,
+                                        voiceState = state.voiceState,
+                                        micLevel = state.micLevel,
+                                        lowRamMode = state.prefs.lowRamMode,
+                                        onMicPermissionResult = onMicPermissionResult,
+                                        onJoinVoice = { onJoinVoice(activeChannel.id) },
+                                        onDisconnectVoice = onDisconnectVoice,
+                                        onToggleMute = onToggleMute,
+                                        onToggleDeafen = onToggleDeafen,
+                                        onRefreshDevices = onRefreshDevices,
+                                        onSelectDevice = onSelectDevice,
+                                        onToggleHdAudio = onToggleHdAudio,
+                                        onToggleScreenShare = onToggleScreenShare,
+                                        onOpenPremium = { onNavigate(AppScreen.PREMIUM) }
+                                    )
+                                }
+                                else -> {
+                                    ChatRoomContent(
+                                        channel = activeChannel,
+                                        messages = state.channelMessages,
+                                        currentUser = currentUser,
+                                        isOnline = state.isEffectivelyOnline,
+                                        queuedCount = state.queuedCount,
+                                        lowRamMode = state.prefs.lowRamMode,
+                                        pendingAttachment = state.pendingAttachment,
+                                        onSendMessage = onSendMessage,
+                                        onDeleteMessage = onDeleteMessage,
+                                        onPickAttachment = onPickAttachment,
+                                        onClearAttachment = onClearAttachment,
+                                        onReconnectAndFlush = onReconnectAndFlush,
+                                        onOpenPremium = { onNavigate(AppScreen.PREMIUM) }
+                                    )
+                                }
+                            }
                         }
-                    }
-                    activeChannel.type == ChannelType.VOICE.key -> {
-                        VoiceRoomContent(
-                            channel = activeChannel,
-                            participants = state.voiceParticipants,
-                            currentUser = currentUser,
-                            voiceState = state.voiceState,
-                            micLevel = state.micLevel,
-                            lowRamMode = state.prefs.lowRamMode,
-                            onMicPermissionResult = onMicPermissionResult,
-                            onJoinVoice = { onJoinVoice(activeChannel.id) },
-                            onDisconnectVoice = onDisconnectVoice,
-                            onToggleMute = onToggleMute,
-                            onToggleDeafen = onToggleDeafen,
-                            onRefreshDevices = onRefreshDevices,
-                            onSelectDevice = onSelectDevice,
-                            onToggleHdAudio = onToggleHdAudio,
-                            onToggleScreenShare = onToggleScreenShare,
-                            onOpenPremium = { onNavigate(AppScreen.PREMIUM) }
-                        )
-                    }
-                    else -> {
-                        ChatRoomContent(
-                            channel = activeChannel,
-                            messages = state.channelMessages,
-                            currentUser = currentUser,
-                            isOnline = state.isEffectivelyOnline,
-                            queuedCount = state.queuedCount,
-                            lowRamMode = state.prefs.lowRamMode,
-                            pendingAttachment = state.pendingAttachment,
-                            onSendMessage = onSendMessage,
-                            onDeleteMessage = onDeleteMessage,
-                            onPickAttachment = onPickAttachment,
-                            onClearAttachment = onClearAttachment,
-                            onReconnectAndFlush = onReconnectAndFlush,
-                            onOpenPremium = { onNavigate(AppScreen.PREMIUM) }
-                        )
                     }
                 }
             }
@@ -319,6 +430,43 @@ fun MainShellScreen(
             ) {
                 mainContent(true)
             }
+        }
+    }
+
+    if (showCreateStoryDialog) {
+        CreateStoryDialog(
+            musicTracks = state.musicTracks,
+            onDismiss = { showCreateStoryDialog = false },
+            onPreviewTrack = onPreviewMusicTrack,
+            onStopPreview = onStopStoryAudio,
+            onPostStory = { mediaType, mediaUri, textContent, bgHex, track, customAudioUri, clipStartSec ->
+                onCreateStory(mediaType, mediaUri, textContent, bgHex, track, customAudioUri, clipStartSec)
+                showCreateStoryDialog = false
+            }
+        )
+    }
+
+    activeStoryViewerIndex?.let { startIndex ->
+        if (state.stories.isNotEmpty()) {
+            StoryViewerDialog(
+                stories = state.stories,
+                initialIndex = startIndex,
+                currentUserId = currentUser.id,
+                lowRamMode = state.prefs.lowRamMode,
+                onDismiss = { activeStoryViewerIndex = null },
+                onMarkViewed = onMarkStoryViewed,
+                onPlayStoryAudio = onPlayStoryAudio,
+                onToggleMuteAudio = onToggleStoryAudioMute,
+                onStopAudio = onStopStoryAudio,
+                onQuickEmojiReply = { story, emoji ->
+                    onQuickStoryReply(story, emoji)
+                    activeStoryViewerIndex = null
+                },
+                onDeleteStory = { storyId ->
+                    onDeleteStory(storyId)
+                    activeStoryViewerIndex = null
+                }
+            )
         }
     }
 }

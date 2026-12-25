@@ -135,3 +135,78 @@ interface ViolationDao {
     @Query("DELETE FROM violation_reports")
     suspend fun clearAll()
 }
+
+@Dao
+interface ReelDao {
+    @Query("SELECT * FROM reels ORDER BY createdAt DESC")
+    fun observeAllReels(): Flow<List<ReelEntity>>
+
+    @Query("SELECT COUNT(*) FROM reels")
+    suspend fun countReels(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReel(reel: ReelEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(reels: List<ReelEntity>)
+
+    @Update
+    suspend fun updateReel(reel: ReelEntity)
+
+    @Query("DELETE FROM reels WHERE id = :id")
+    suspend fun deleteReel(id: String)
+}
+
+@Dao
+interface ReelCommentDao {
+    @Query("SELECT * FROM reel_comments ORDER BY timestamp ASC")
+    fun observeAllComments(): Flow<List<ReelCommentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertComment(comment: ReelCommentEntity)
+
+    @Query("DELETE FROM reel_comments WHERE reelId = :reelId")
+    suspend fun deleteForReel(reelId: String)
+}
+
+@Dao
+interface StoryDao {
+    @Query("SELECT * FROM stories WHERE expiresAt > :now ORDER BY createdAt DESC")
+    fun observeActiveStories(now: Long): Flow<List<StoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM stories")
+    suspend fun countStories(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStory(story: StoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(stories: List<StoryEntity>)
+
+    @Query("UPDATE stories SET isViewed = 1 WHERE id = :storyId")
+    suspend fun markViewed(storyId: String)
+
+    @Query("DELETE FROM stories WHERE id = :id")
+    suspend fun deleteStory(id: String)
+
+    @Query("DELETE FROM stories WHERE expiresAt <= :now")
+    suspend fun deleteExpired(now: Long)
+}
+
+@Dao
+interface MusicTrackDao {
+    @Query("SELECT * FROM music_tracks ORDER BY isPreset DESC, createdAt ASC")
+    fun observeAllTracks(): Flow<List<MusicTrackEntity>>
+
+    @Query("SELECT COUNT(*) FROM music_tracks")
+    suspend fun countTracks(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrack(track: MusicTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(tracks: List<MusicTrackEntity>)
+
+    @Query("DELETE FROM music_tracks WHERE id = :id")
+    suspend fun deleteTrack(id: String)
+}

@@ -88,3 +88,62 @@ data class ViolationReportEntity(
     val webhookStatus: String = "PENDING_CONFIG",
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "reels")
+data class ReelEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val creatorName: String,
+    val category: String,
+    val videoUrl: String = "",
+    val sourceType: String = "SAMPLE",
+    val accentColorHex: String = "#E5253A",
+    val caption: String = "",
+    val likesCount: Int = 0,
+    val isLikedByMe: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "reel_comments")
+data class ReelCommentEntity(
+    @PrimaryKey val id: String,
+    val reelId: String,
+    val authorName: String,
+    val authorUsername: String,
+    val content: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "stories")
+data class StoryEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val avatarColorHex: String,
+    val mediaType: String = "TEXT",
+    val mediaUri: String = "",
+    val textContent: String = "",
+    val bgColorHex: String = "#E5253A",
+    val musicTrackId: String = "",
+    val musicTitle: String = "",
+    val musicGenre: String = "",
+    val musicCustomUri: String = "",
+    val clipStartSec: Int = 0,
+    val clipDurationSec: Int = 15,
+    val isViewed: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long = System.currentTimeMillis() + 86_400_000L
+)
+
+@Entity(tableName = "music_tracks")
+data class MusicTrackEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val artist: String,
+    val genre: String,
+    val audioUrl: String = "",
+    val bpm: Int = 110,
+    val isPreset: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)

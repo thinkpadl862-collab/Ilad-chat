@@ -12,9 +12,13 @@ import androidx.room.RoomDatabase
         ChannelEntity::class,
         MessageEntity::class,
         AnnouncementEntity::class,
-        ViolationReportEntity::class
+        ViolationReportEntity::class,
+        ReelEntity::class,
+        ReelCommentEntity::class,
+        StoryEntity::class,
+        MusicTrackEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +28,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun announcementDao(): AnnouncementDao
     abstract fun violationDao(): ViolationDao
+    abstract fun reelDao(): ReelDao
+    abstract fun reelCommentDao(): ReelCommentDao
+    abstract fun storyDao(): StoryDao
+    abstract fun musicTrackDao(): MusicTrackDao
 
     companion object {
         @Volatile

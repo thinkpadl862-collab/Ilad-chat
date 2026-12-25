@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.AnnouncementEntity
 import com.example.data.local.ChannelEntity
 import com.example.data.local.MessageEntity
+import com.example.data.local.MusicTrackEntity
+import com.example.data.local.ReelEntity
 import com.example.data.local.ServerEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.ViolationReportEntity
@@ -83,6 +87,8 @@ fun DeveloperPanelScreen(
     violationReports: List<ViolationReportEntity>,
     blockedWords: List<String>,
     whatsappAlertNumber: String,
+    reels: List<ReelEntity>,
+    musicTracks: List<MusicTrackEntity>,
     onBack: () -> Unit,
     onSetUserPlan: (String, PremiumPlan) -> Unit,
     onPublishBanner: (String) -> Unit,
@@ -94,6 +100,12 @@ fun DeveloperPanelScreen(
     onPlayVoiceAlert: (ViolationReportEntity) -> Unit,
     onDeleteReport: (String) -> Unit,
     onClearAllReports: () -> Unit,
+    onUpsertReel: (String?, String, String, String, String, String) -> Unit,
+    onDeleteReel: (String) -> Unit,
+    onUpsertTrack: (String?, String, String, String, String, Int) -> Unit,
+    onDeleteTrack: (String) -> Unit,
+    onPreviewTrack: (MusicTrackEntity) -> Unit,
+    onStopPreview: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -135,29 +147,32 @@ fun DeveloperPanelScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Segmented Tabs
+            // Segmented Scrollable Tabs (fits all 5 tabs comfortably on narrow phones)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(4.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(
                     strings.devTabUsers,
                     strings.devTabServers,
                     strings.devTabBanner,
-                    if (violationReports.isNotEmpty()) "${strings.devTabAlerts} (${violationReports.size})" else strings.devTabAlerts
+                    if (violationReports.isNotEmpty()) "${strings.devTabAlerts} (${violationReports.size})" else strings.devTabAlerts,
+                    strings.devTabMedia
                 ).forEachIndexed { idx, label ->
                     val selected = activeTab == idx
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(9.dp))
                             .background(if (selected) DardaCrimson else Color.Transparent)
                             .testTag("dev_tab_$idx")
-                            .clickable { activeTab = idx },
+                            .clickable { activeTab = idx }
+                            .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -413,6 +428,20 @@ fun DeveloperPanelScreen(
                         onDeleteReport = onDeleteReport,
                         onClearAllReports = onClearAllReports,
                         onShareFeedback = onShowMessage,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                4 -> {
+                    DeveloperMediaTab(
+                        reels = reels,
+                        musicTracks = musicTracks,
+                        onUpsertReel = onUpsertReel,
+                        onDeleteReel = onDeleteReel,
+                        onUpsertTrack = onUpsertTrack,
+                        onDeleteTrack = onDeleteTrack,
+                        onPreviewTrack = onPreviewTrack,
+                        onStopPreview = onStopPreview,
                         modifier = Modifier.weight(1f)
                     )
                 }

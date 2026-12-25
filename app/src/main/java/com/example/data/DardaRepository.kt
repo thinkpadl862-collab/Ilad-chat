@@ -5,10 +5,15 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.ChannelEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.ServerEntity
+import com.example.data.local.MusicTrackEntity
+import com.example.data.local.ReelCommentEntity
+import com.example.data.local.ReelEntity
+import com.example.data.local.StoryEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.ViolationReportEntity
 import com.example.data.model.ChannelType
 import com.example.data.model.PremiumPlan
+import com.example.data.model.ReelCategories
 import com.example.data.model.UserStatus
 import kotlinx.coroutines.flow.Flow
 import java.security.MessageDigest
@@ -26,6 +31,10 @@ class DardaRepository(private val db: AppDatabase) {
     private val messageDao = db.messageDao()
     private val announcementDao = db.announcementDao()
     private val violationDao = db.violationDao()
+    private val reelDao = db.reelDao()
+    private val reelCommentDao = db.reelCommentDao()
+    private val storyDao = db.storyDao()
+    private val musicTrackDao = db.musicTrackDao()
 
     val allUsers: Flow<List<UserEntity>> = userDao.observeAllUsers()
     val allServers: Flow<List<ServerEntity>> = serverDao.observeAllServers()
@@ -36,6 +45,10 @@ class DardaRepository(private val db: AppDatabase) {
     val queuedCount: Flow<Int> = messageDao.observeQueuedCount()
     val activeAnnouncement: Flow<AnnouncementEntity?> = announcementDao.observeActiveAnnouncement()
     val allViolationReports: Flow<List<ViolationReportEntity>> = violationDao.observeAllReports()
+    val allReels: Flow<List<ReelEntity>> = reelDao.observeAllReels()
+    val allReelComments: Flow<List<ReelCommentEntity>> = reelCommentDao.observeAllComments()
+    val activeStories: Flow<List<StoryEntity>> = storyDao.observeActiveStories(System.currentTimeMillis())
+    val allMusicTracks: Flow<List<MusicTrackEntity>> = musicTrackDao.observeAllTracks()
 
     fun observeUser(id: String): Flow<UserEntity?> = userDao.observeUserById(id)
 
@@ -225,6 +238,220 @@ class DardaRepository(private val db: AppDatabase) {
                 )
             )
             messageDao.insertAllIgnore(messages)
+        }
+
+        // Purge any expired stories (> 24h old)
+        val nowMs = System.currentTimeMillis()
+        storyDao.deleteExpired(nowMs)
+
+        if (musicTrackDao.countTracks() == 0) {
+            val presetTracks = listOf(
+                MusicTrackEntity(
+                    id = "trk_chaabi",
+                    title = "Lila Chaabi 6/8",
+                    artist = "Casa Folklore Loop",
+                    genre = "Chaabi",
+                    audioUrl = "",
+                    bpm = 126,
+                    isPreset = true,
+                    createdAt = nowMs - 400_000L
+                ),
+                MusicTrackEntity(
+                    id = "trk_rai",
+                    title = "Sunset Rai Pulse",
+                    artist = "Oujda Synth Vibes",
+                    genre = "Rai",
+                    audioUrl = "",
+                    bpm = 104,
+                    isPreset = true,
+                    createdAt = nowMs - 300_000L
+                ),
+                MusicTrackEntity(
+                    id = "trk_rap",
+                    title = "Casa Night 808",
+                    artist = "Moroccan Trap Beat",
+                    genre = "Moroccan Rap",
+                    audioUrl = "",
+                    bpm = 132,
+                    isPreset = true,
+                    createdAt = nowMs - 200_000L
+                ),
+                MusicTrackEntity(
+                    id = "trk_gnawa",
+                    title = "Guembri Atlas Groove",
+                    artist = "Essaouira Trance Loop",
+                    genre = "Gnawa",
+                    audioUrl = "",
+                    bpm = 96,
+                    isPreset = true,
+                    createdAt = nowMs - 100_000L
+                )
+            )
+            musicTrackDao.insertAllIgnore(presetTracks)
+        }
+
+        if (reelDao.countReels() == 0) {
+            val seedReels = listOf(
+                ReelEntity(
+                    id = "reel_bilal_1",
+                    title = "Freestyle Casablanca Nights",
+                    creatorName = "Bilal Frayha",
+                    category = ReelCategories.BILAL_FRAYHA,
+                    videoUrl = "",
+                    sourceType = "SAMPLE",
+                    accentColorHex = "#E5253A",
+                    caption = "Replace or add real YouTube Shorts, Instagram Reels, or MP4 links anytime from + or Developer Panel.",
+                    likesCount = 1284,
+                    isLikedByMe = false,
+                    createdAt = nowMs - 600_000L
+                ),
+                ReelEntity(
+                    id = "reel_bilal_2",
+                    title = "Studio Session — Hook Preview",
+                    creatorName = "Bilal Frayha",
+                    category = ReelCategories.BILAL_FRAYHA,
+                    videoUrl = "",
+                    sourceType = "SAMPLE",
+                    accentColorHex = "#B3192B",
+                    caption = "Raw studio take recorded in Casa • Drop your feedback in the comments!",
+                    likesCount = 942,
+                    isLikedByMe = false,
+                    createdAt = nowMs - 500_000L
+                ),
+                ReelEntity(
+                    id = "reel_raw_1",
+                    title = "Late Night Gaming Setup Tour",
+                    creatorName = "Raw Souelt",
+                    category = ReelCategories.RAW_SOUELT,
+                    videoUrl = "",
+                    sourceType = "SAMPLE",
+                    accentColorHex = "#2563EB",
+                    caption = "Low-RAM optimized build for smooth squad voice comms & ranked games.",
+                    likesCount = 756,
+                    isLikedByMe = false,
+                    createdAt = nowMs - 400_000L
+                ),
+                ReelEntity(
+                    id = "reel_raw_2",
+                    title = "Quick Edit Breakdown 9:16",
+                    creatorName = "Raw Souelt",
+                    category = ReelCategories.RAW_SOUELT,
+                    videoUrl = "",
+                    sourceType = "SAMPLE",
+                    accentColorHex = "#10B981",
+                    caption = "Fast pacing, crisp sound design, and clean transitions.",
+                    likesCount = 531,
+                    isLikedByMe = false,
+                    createdAt = nowMs - 300_000L
+                ),
+                ReelEntity(
+                    id = "reel_meme_1",
+                    title = "ملي كيكون البنغ 999 فـ آخر راوند",
+                    creatorName = "ميمز مغربية",
+                    category = ReelCategories.MOROCCAN_MEMES,
+                    videoUrl = "",
+                    sourceType = "SAMPLE",
+                    accentColorHex = "#D97706",
+                    caption = "هادشي كيوقع ديما فـ السكواد 😂 طاغي صاحبك اللي كيموت الأول!",
+                    likesCount = 2410,
+                    isLikedByMe = false,
+                    createdAt = nowMs - 200_000L
+                ),
+                ReelEntity(
+                    id = "reel_meme_2",
+                    title = "مول الحانوت والريزو ديال 3G",
+                    creatorName = "ميمز مغربية",
+                    category = ReelCategories.MOROCCAN_MEMES,
+                    videoUrl = "",
+                    sourceType = "SAMPLE",
+                    accentColorHex = "#8B5CF6",
+                    caption = "كلاسيك مغربية — شاركها فـ #general دابا!",
+                    likesCount = 1875,
+                    isLikedByMe = false,
+                    createdAt = nowMs - 100_000L
+                )
+            )
+            reelDao.insertAllIgnore(seedReels)
+            reelCommentDao.insertComment(
+                ReelCommentEntity(
+                    id = "rc_seed_1",
+                    reelId = "reel_bilal_1",
+                    authorName = "Sara K.",
+                    authorUsername = "sara_casa",
+                    content = "Fire vibe! 🔥",
+                    timestamp = nowMs - 180_000L
+                )
+            )
+            reelCommentDao.insertComment(
+                ReelCommentEntity(
+                    id = "rc_seed_2",
+                    reelId = "reel_meme_1",
+                    authorName = "Amine",
+                    authorUsername = "amine_rb",
+                    content = "واقعي بزاف 😂😂😂",
+                    timestamp = nowMs - 120_000L
+                )
+            )
+        }
+
+        if (storyDao.countStories() == 0) {
+            val seedStories = listOf(
+                StoryEntity(
+                    id = "st_sara",
+                    userId = "user_sara",
+                    username = "sara_casa",
+                    displayName = "Sara K.",
+                    avatarColorHex = "#FFFFFF",
+                    mediaType = "TEXT",
+                    textContent = "سهرة اليوم فـ Main Lobby مع اللعب 🎮🔥",
+                    bgColorHex = "#E5253A",
+                    musicTrackId = "trk_chaabi",
+                    musicTitle = "Lila Chaabi 6/8",
+                    musicGenre = "Chaabi",
+                    clipStartSec = 0,
+                    clipDurationSec = 15,
+                    isViewed = false,
+                    createdAt = nowMs - 3_600_000L * 2,
+                    expiresAt = nowMs + 3_600_000L * 22
+                ),
+                StoryEntity(
+                    id = "st_amine",
+                    userId = "user_amine",
+                    username = "amine_rb",
+                    displayName = "Amine",
+                    avatarColorHex = "#10B981",
+                    mediaType = "TEXT",
+                    textContent = "Rank push night — Imad Chat HD Vocal ON 🎧",
+                    bgColorHex = "#141418",
+                    musicTrackId = "trk_rap",
+                    musicTitle = "Casa Night 808",
+                    musicGenre = "Moroccan Rap",
+                    clipStartSec = 5,
+                    clipDurationSec = 15,
+                    isViewed = false,
+                    createdAt = nowMs - 3_600_000L * 3,
+                    expiresAt = nowMs + 3_600_000L * 21
+                ),
+                StoryEntity(
+                    id = "st_omar",
+                    userId = "user_omar",
+                    username = "omar_atlas",
+                    displayName = "Omar",
+                    avatarColorHex = "#F59E0B",
+                    mediaType = "TEXT",
+                    textContent = "أجواء الصويرة والغروب 🇲🇦",
+                    bgColorHex = "#B3192B",
+                    musicTrackId = "trk_gnawa",
+                    musicTitle = "Guembri Atlas Groove",
+                    musicGenre = "Gnawa",
+                    clipStartSec = 2,
+                    clipDurationSec = 15,
+                    isViewed = false,
+                    createdAt = nowMs - 3_600_000L * 4,
+                    expiresAt = nowMs + 3_600_000L * 20
+                )
+            )
+            storyDao.insertAllIgnore(seedStories)
         }
     }
 
@@ -456,5 +683,72 @@ class DardaRepository(private val db: AppDatabase) {
 
     suspend fun clearAllViolations() {
         violationDao.clearAll()
+    }
+
+    // Reels
+    fun detectReelSourceType(url: String): String {
+        val clean = url.trim().lowercase()
+        return when {
+            clean.isEmpty() -> "SAMPLE"
+            clean.contains("youtube.com") || clean.contains("youtu.be") -> "YOUTUBE"
+            clean.contains("instagram.com") -> "INSTAGRAM"
+            clean.startsWith("content://") || clean.startsWith("file://") -> "LOCAL"
+            clean.endsWith(".mp4") || clean.endsWith(".webm") || clean.endsWith(".m3u8") -> "MP4"
+            else -> "MP4"
+        }
+    }
+
+    suspend fun upsertReel(reel: ReelEntity) {
+        reelDao.upsertReel(reel)
+    }
+
+    suspend fun toggleReelLike(reel: ReelEntity) {
+        val nextLiked = !reel.isLikedByMe
+        val nextCount = (reel.likesCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
+        reelDao.updateReel(reel.copy(isLikedByMe = nextLiked, likesCount = nextCount))
+    }
+
+    suspend fun deleteReel(reelId: String) {
+        reelDao.deleteReel(reelId)
+        reelCommentDao.deleteForReel(reelId)
+    }
+
+    suspend fun addReelComment(reelId: String, authorName: String, authorUsername: String, content: String) {
+        reelCommentDao.insertComment(
+            ReelCommentEntity(
+                id = "rc_${UUID.randomUUID().toString().take(8)}",
+                reelId = reelId,
+                authorName = authorName,
+                authorUsername = authorUsername,
+                content = content.trim(),
+                timestamp = System.currentTimeMillis()
+            )
+        )
+    }
+
+    // Stories (24h auto-expiration)
+    suspend fun purgeExpiredStories() {
+        storyDao.deleteExpired(System.currentTimeMillis())
+    }
+
+    suspend fun createStory(story: StoryEntity) {
+        storyDao.upsertStory(story)
+    }
+
+    suspend fun markStoryViewed(storyId: String) {
+        storyDao.markViewed(storyId)
+    }
+
+    suspend fun deleteStory(storyId: String) {
+        storyDao.deleteStory(storyId)
+    }
+
+    // Music Tracks
+    suspend fun upsertMusicTrack(track: MusicTrackEntity) {
+        musicTrackDao.upsertTrack(track)
+    }
+
+    suspend fun deleteMusicTrack(trackId: String) {
+        musicTrackDao.deleteTrack(trackId)
     }
 }

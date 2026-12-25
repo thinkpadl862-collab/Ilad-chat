@@ -76,6 +76,9 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                     "word_added" -> s.modWordAddedToast
                     "words_reset" -> s.modWordsResetToast
                     "whatsapp_saved" -> s.modWhatsAppSavedToast
+                    "reel_shared" -> s.reelSharedToast
+                    "story_posted" -> s.storyPostedToast
+                    "story_reply_sent" -> if (s.isArabic) "تصيفط الرد على الستوري!" else "Story reply sent!"
                     else -> event.messageKey
                 }
                 is UiEvent.ErrorToast -> when (event.messageKey) {
@@ -135,7 +138,22 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             onToggleHdAudio = vm::toggleHdAudio,
                             onToggleScreenShare = vm::toggleScreenShare1080p,
                             onNavigate = vm::navigateTo,
-                            onDismissAnnouncement = vm::dismissAnnouncementLocally
+                            onDismissAnnouncement = vm::dismissAnnouncementLocally,
+                            onSelectMainTab = vm::selectMainTab,
+                            onToggleReelLike = vm::toggleReelLike,
+                            onAddReelComment = vm::addReelComment,
+                            onShareReelToRoom = vm::shareReelToRoom,
+                            onAddReel = { title, creator, category, url, caption ->
+                                vm.upsertReel(null, title, creator, category, url, caption)
+                            },
+                            onCreateStory = vm::createStory,
+                            onMarkStoryViewed = vm::markStoryViewed,
+                            onPlayStoryAudio = vm::playStoryAudio,
+                            onPreviewMusicTrack = vm::previewMusicTrack,
+                            onToggleStoryAudioMute = vm::setStoryAudioMuted,
+                            onStopStoryAudio = vm::stopStoryAudio,
+                            onQuickStoryReply = vm::sendQuickStoryReply,
+                            onDeleteStory = vm::deleteStory
                         )
                     }
 
@@ -192,6 +210,8 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             violationReports = state.violationReports,
                             blockedWords = state.blockedWords,
                             whatsappAlertNumber = state.prefs.whatsappAlertNumber,
+                            reels = state.reels,
+                            musicTracks = state.musicTracks,
                             onBack = vm::navigateBack,
                             onSetUserPlan = vm::setPlanForUser,
                             onPublishBanner = vm::publishGlobalAnnouncement,
@@ -203,6 +223,12 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             onPlayVoiceAlert = vm::playVoiceAlert,
                             onDeleteReport = vm::deleteViolationReport,
                             onClearAllReports = vm::clearAllViolationReports,
+                            onUpsertReel = vm::upsertReel,
+                            onDeleteReel = vm::deleteReel,
+                            onUpsertTrack = vm::upsertMusicTrack,
+                            onDeleteTrack = vm::deleteMusicTrack,
+                            onPreviewTrack = { track -> vm.previewMusicTrack(track) },
+                            onStopPreview = vm::stopStoryAudio,
                             onShowMessage = { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
