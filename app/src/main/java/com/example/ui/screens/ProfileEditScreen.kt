@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,20 +26,29 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -50,12 +63,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.local.ProfilePostEntity
+import com.example.data.local.ReelEntity
 import com.example.data.local.UserEntity
 import com.example.data.model.AvatarColorPalette
 import com.example.data.model.BannerPreset
 import com.example.data.model.PremiumBadgeOptions
+import com.example.data.model.StoryBgPalette
 import com.example.data.model.UserStatus
 import com.example.ui.components.PremiumBadgePill
 import com.example.ui.components.UserAvatar
@@ -72,10 +90,16 @@ import com.example.ui.theme.StatusOnline
 @Composable
 fun ProfileEditScreen(
     user: UserEntity,
+    userPosts: List<ProfilePostEntity>,
+    userReels: List<ReelEntity>,
     lowRamMode: Boolean,
     onBack: () -> Unit,
     onSave: (String, String, String, String, UserStatus, String, String, String) -> Unit,
-    onOpenPremium: () -> Unit
+    onOpenPremium: () -> Unit,
+    onTryUnlock20M: (String) -> Boolean,
+    onPublishPost: (mediaType: String, mediaUri: String, caption: String, bgHex: String) -> Unit,
+    onOpenPublishReelAi: () -> Unit,
+    onOpenReelsTab: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     BackHandler { onBack() }
@@ -88,6 +112,9 @@ fun ProfileEditScreen(
     var bio by remember(user.id) { mutableStateOf(user.bio) }
     var customBadge by remember(user.id) { mutableStateOf(user.customBadge) }
     var bannerPreset by remember(user.id) { mutableStateOf(user.bannerPreset) }
+    var unlockCode by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf(false) }
+    var showPublishPostDialog by remember { mutableStateOf(false) }
 
     val hasPremium = user.hasActivePremium
     val bannerRes = bannerResForPreset(bannerPreset)
@@ -172,6 +199,14 @@ fun ProfileEditScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    if (user.isVerified) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = "Verified",
+                                            tint = DardaCrimson,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     if (hasPremium) {
                                         PremiumBadgePill(text = customBadge, isGold = true)
                                     }
@@ -181,6 +216,25 @@ fun ProfileEditScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        text = if (strings.isArabic) "${user.followersCountDisplay} متابع" else "${user.followersCountDisplay} followers",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (user.isVerified) PremiumGold else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (strings.isArabic) "${userPosts.size} منشور" else "${userPosts.size} posts",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (strings.isArabic) "${userReels.size} ريل" else "${userReels.size} reels",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (bio.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -189,6 +243,151 @@ fun ProfileEditScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Publish Reel & Post Quick Actions + Profile Grid
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onOpenPublishReelAi,
+                        colors = ButtonDefaults.buttonColors(containerColor = DardaCrimson),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("profile_publish_reel_button")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(if (strings.isArabic) "نشر Reel" else "Publish Reel", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { showPublishPostDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("profile_publish_post_button")
+                    ) {
+                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(if (strings.isArabic) "نشر منشور" else "Publish Post", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+
+                // User's Published Posts & Reels Grid
+                if (userPosts.isNotEmpty() || userReels.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (strings.isArabic) "منشوراتك وريلزك" else "Your Posts & Reels",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val gridItems = buildList {
+                            userReels.forEach { add(Triple("REEL", it.title, it.accentColorHex) to "") }
+                            userPosts.forEach { add(Triple(it.mediaType, it.caption, it.bgColorHex) to it.mediaUri) }
+                        }
+                        gridItems.chunked(3).forEach { rowItems ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                rowItems.forEach { (meta, uri) ->
+                                    val (type, label, hex) = meta
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(parseHexColor(hex))
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                            .clickable { if (type == "REEL") onOpenReelsTab() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (type == "IMAGE" && uri.isNotBlank() && !lowRamMode) {
+                                            AsyncImage(model = uri, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                        } else {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier.padding(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (type == "REEL") Icons.Rounded.Movie else Icons.Rounded.Image,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 20M Followers Unlock Code ("2013") Card
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, if (user.isVerified) PremiumGold else DardaCrimson.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = if (user.isVerified) PremiumGold else DardaCrimson, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = if (strings.isArabic) "تفعيل 20M متابع" else "Unlock 20M Followers",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (user.isVerified && user.followersCountDisplay == "20M") {
+                            Text(
+                                text = if (strings.isArabic) "حسابك موثق وعندك 20M متابع ✓" else "Verified with 20M followers ✓",
+                                color = PremiumGold,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = unlockCode,
+                                    onValueChange = {
+                                        unlockCode = it
+                                        unlockError = false
+                                    },
+                                    label = { Text(if (strings.isArabic) "أدخل الكود" else "Enter code") },
+                                    singleLine = true,
+                                    isError = unlockError,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f).testTag("unlock_20m_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        val ok = onTryUnlock20M(unlockCode)
+                                        if (ok) unlockCode = "" else unlockError = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = DardaCrimson),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.height(52.dp).testTag("unlock_20m_button")
+                                ) {
+                                    Text(if (strings.isArabic) "تفعيل" else "Unlock", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (unlockError) {
+                                Text(
+                                    text = if (strings.isArabic) "الكود غالط. حاول مرة أخرى." else "Invalid code.",
+                                    color = DardaCrimson,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                         }
                     }
@@ -427,4 +626,90 @@ fun ProfileEditScreen(
             }
         }
     }
+
+    if (showPublishPostDialog) {
+        PublishProfilePostDialog(
+            onDismiss = { showPublishPostDialog = false },
+            onPublish = { mediaType, mediaUri, caption, bgHex ->
+                onPublishPost(mediaType, mediaUri, caption, bgHex)
+                showPublishPostDialog = false
+            }
+        )
+    }
 }
+
+@Composable
+private fun PublishProfilePostDialog(
+    onDismiss: () -> Unit,
+    onPublish: (mediaType: String, mediaUri: String, caption: String, bgHex: String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var caption by remember { mutableStateOf("") }
+    var mediaUri by remember { mutableStateOf("") }
+    var mediaType by remember { mutableStateOf("TEXT") }
+    var bgHex by remember { mutableStateOf(StoryBgPalette.first()) }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            mediaUri = uri.toString()
+            mediaType = "IMAGE"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (strings.isArabic) "نشر منشور جديد" else "Publish New Post", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (strings.isArabic) "اختيار صورة من المعرض" else "Pick Image from Gallery")
+                }
+                if (mediaUri.isNotBlank()) {
+                    Text(
+                        text = if (strings.isArabic) "تم اختيار صورة ✓" else "Image selected ✓",
+                        color = StatusOnline,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        StoryBgPalette.take(6).forEach { hex ->
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(hex))
+                                    .border(if (bgHex == hex) 3.dp else 1.dp, if (bgHex == hex) Color.White else MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable { bgHex = hex }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it },
+                    label = { Text(if (strings.isArabic) "اكتب وصف المنشور..." else "Write caption...") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onPublish(mediaType, mediaUri, caption.trim(), bgHex) },
+                enabled = caption.isNotBlank() || mediaUri.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = DardaCrimson)
+            ) {
+                Text(if (strings.isArabic) "نشر" else "Publish", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        }
+    )
+}
+

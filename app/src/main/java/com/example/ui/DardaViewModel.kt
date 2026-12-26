@@ -5,29 +5,37 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiAssistantService
 import com.example.audio.MoroccanBeatPlayer
 import com.example.audio.NetworkMonitor
 import com.example.audio.VoiceAudioManager
 import com.example.data.AuthResult
 import com.example.data.DardaRepository
+import com.example.data.local.AiChatMessageEntity
 import com.example.data.local.AnnouncementEntity
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.ChannelEntity
+import com.example.data.local.ContestEntity
+import com.example.data.local.DirectMessageEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.MusicTrackEntity
+import com.example.data.local.ProfilePostEntity
 import com.example.data.local.ReelCommentEntity
 import com.example.data.local.ReelEntity
 import com.example.data.local.ServerEntity
 import com.example.data.local.StoryEntity
 import com.example.data.local.UserEntity
+import com.example.data.local.UserNoteEntity
 import com.example.data.local.UserPrefs
 import com.example.data.local.ViolationReportEntity
 import com.example.data.model.AppScreen
 import com.example.data.model.AudioOutputDevice
 import com.example.data.model.ChannelType
+import com.example.data.model.FOLLOWERS_UNLOCK_CODE
 import com.example.data.model.MainTab
 import com.example.data.model.PremiumPlan
+import com.example.data.model.ReelCategories
 import com.example.data.model.StoryBgPalette
 import com.example.data.model.UserStatus
 import com.example.data.model.VoiceRoomParticipant
@@ -35,7 +43,10 @@ import com.example.moderation.ProfanityFilter
 import com.example.moderation.VoiceAlertManager
 import com.example.moderation.WebhookDispatchResult
 import com.example.moderation.WhatsAppWebhookClient
+import com.example.reels.AiReelCatalog
+import com.google.firebase.ai.type.content
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,11 +100,22 @@ data class MainUiState(
     val isDeveloperUnlocked: Boolean = false,
     val authErrorCode: String? = null,
     val violationReports: List<ViolationReportEntity> = emptyList(),
-    val activeMainTab: MainTab = MainTab.CHAT,
+    val activeMainTab: MainTab = MainTab.SERVERS,
     val reels: List<ReelEntity> = emptyList(),
     val reelComments: List<ReelCommentEntity> = emptyList(),
     val stories: List<StoryEntity> = emptyList(),
-    val musicTracks: List<MusicTrackEntity> = emptyList()
+    val musicTracks: List<MusicTrackEntity> = emptyList(),
+    val contests: List<ContestEntity> = emptyList(),
+    val notes: List<UserNoteEntity> = emptyList(),
+    val directMessages: List<DirectMessageEntity> = emptyList(),
+    val profilePosts: List<ProfilePostEntity> = emptyList(),
+    val aiChatMessages: List<AiChatMessageEntity> = emptyList(),
+    val aiStreamingReply: String = "",
+    val aiIsLoading: Boolean = false,
+    val aiError: String? = null,
+    val showAiReelGenDialog: Boolean = false,
+    val aiReelGenLoading: Boolean = false,
+    val aiReelGenError: String? = null
 ) {
     val blockedWords: List<String>
         get() = ProfanityFilter.parseWordList(prefs.blockedWordsCsv)
@@ -176,6 +198,7 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     private val voiceAudioManager = VoiceAudioManager(application)
     private val voiceAlertManager = VoiceAlertManager(application)
     private val moroccanBeatPlayer = MoroccanBeatPlayer(application)
+    private val aiService = AiAssistantService()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -193,6 +216,7 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     private val _isDeveloperUnlocked = MutableStateFlow(false)
     private val _isInitialized = MutableStateFlow(false)
     private val _isSystemOnline = MutableStateFlow(true)
+    private val _aiState = MutableStateFlow(AiUiState())
 
     private var micJob: Job? = null
     private var previousEffectivelyOnline = true
@@ -202,7 +226,16 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val backStack: List<AppScreen> = emptyList(),
         val selectedServerId: String? = null,
         val selectedChannelId: String? = null,
-        val activeMainTab: MainTab = MainTab.CHAT
+        val activeMainTab: MainTab = MainTab.SERVERS
+    )
+
+    private data class AiUiState(
+        val streamingReply: String = "",
+        val isLoading: Boolean = false,
+        val error: String? = null,
+        val showReelGenDialog: Boolean = false,
+        val reelGenLoading: Boolean = false,
+        val reelGenError: String? = null
     )
 
     private data class MediaBundle(
@@ -210,6 +243,14 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val reelComments: List<ReelCommentEntity> = emptyList(),
         val stories: List<StoryEntity> = emptyList(),
         val musicTracks: List<MusicTrackEntity> = emptyList()
+    )
+
+    private data class CommunityBundle(
+        val contests: List<ContestEntity> = emptyList(),
+        val notes: List<UserNoteEntity> = emptyList(),
+        val directMessages: List<DirectMessageEntity> = emptyList(),
+        val profilePosts: List<ProfilePostEntity> = emptyList(),
+        val aiChatMessages: List<AiChatMessageEntity> = emptyList()
     )
 
     private val mediaBundleFlow = combine(
@@ -221,6 +262,16 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         MediaBundle(reels, comments, stories, tracks)
     }
 
+    private val communityBundleFlow = combine(
+        repository.allContests,
+        repository.activeNotes,
+        repository.allDirectMessages,
+        repository.allProfilePosts,
+        repository.allAiChatMessages
+    ) { contests, notes, dms, posts, aiMsgs ->
+        CommunityBundle(contests, notes, dms, posts, aiMsgs)
+    }
+
     private val dataBundleFlow = combine(
         combine(
             repository.allUsers,
@@ -229,22 +280,28 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             repository.allMessages,
             repository.activeAnnouncement
         ) { users, servers, channels, messages, announcement ->
-            DataBundle(users, servers, channels, messages, announcement, emptyList(), MediaBundle())
+            DataBundle(users, servers, channels, messages, announcement, emptyList(), MediaBundle(), CommunityBundle())
         },
         repository.allViolationReports,
-        mediaBundleFlow
-    ) { bundle, reports, media ->
-        bundle.copy(violationReports = reports, media = media)
+        mediaBundleFlow,
+        communityBundleFlow
+    ) { bundle, reports, media, community ->
+        bundle.copy(violationReports = reports, media = media, community = community)
     }
 
     private val localBundleFlow = combine(
-        _navState,
-        _voiceState,
-        _pendingAttachment,
-        _authErrorCode,
-        _dismissedAnnouncementId
-    ) { nav, voice, att, err, dismissed ->
-        LocalBundle(nav, voice, att, err, dismissed)
+        combine(
+            _navState,
+            _voiceState,
+            _pendingAttachment,
+            _authErrorCode,
+            _dismissedAnnouncementId
+        ) { nav, voice, att, err, dismissed ->
+            LocalBundle(nav, voice, att, err, dismissed, AiUiState())
+        },
+        _aiState
+    ) { local, ai ->
+        local.copy(ai = ai)
     }
 
     private val statusBundleFlow = combine(
@@ -281,6 +338,9 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             else -> local.nav.screen
         }
 
+        val dbReelIds = data.media.reels.map { it.id }.toSet()
+        val mergedReels = data.media.reels + AiReelCatalog.allGeneratedReels.filterNot { it.id in dbReelIds }
+
         MainUiState(
             isInitialized = status.initialized,
             prefs = prefs,
@@ -306,10 +366,21 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             authErrorCode = local.authError,
             violationReports = data.violationReports,
             activeMainTab = local.nav.activeMainTab,
-            reels = data.media.reels,
+            reels = mergedReels,
             reelComments = data.media.reelComments,
             stories = data.media.stories,
-            musicTracks = data.media.musicTracks
+            musicTracks = data.media.musicTracks,
+            contests = data.community.contests,
+            notes = data.community.notes,
+            directMessages = data.community.directMessages,
+            profilePosts = data.community.profilePosts,
+            aiChatMessages = data.community.aiChatMessages,
+            aiStreamingReply = local.ai.streamingReply,
+            aiIsLoading = local.ai.isLoading,
+            aiError = local.ai.error,
+            showAiReelGenDialog = local.ai.showReelGenDialog,
+            aiReelGenLoading = local.ai.reelGenLoading,
+            aiReelGenError = local.ai.reelGenError
         )
     }.stateIn(
         scope = viewModelScope,
@@ -324,7 +395,8 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val messages: List<MessageEntity>,
         val announcement: AnnouncementEntity?,
         val violationReports: List<ViolationReportEntity>,
-        val media: MediaBundle
+        val media: MediaBundle,
+        val community: CommunityBundle
     )
 
     private data class LocalBundle(
@@ -332,7 +404,8 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         val voice: VoiceRoomState,
         val attachment: PendingAttachment?,
         val authError: String?,
-        val dismissedAnnouncementId: String?
+        val dismissedAnnouncementId: String?,
+        val ai: AiUiState
     )
 
     private data class StatusBundle(
@@ -346,7 +419,9 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+            repository.ensureExtendedSeeds()
             repository.purgeExpiredStories()
+            repository.purgeExpiredNotes()
             _isInitialized.value = true
         }
         viewModelScope.launch {
@@ -406,14 +481,17 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     fun selectChannel(channelId: String) {
         _navState.value = _navState.value.copy(
             selectedChannelId = channelId,
-            activeMainTab = MainTab.CHAT,
+            activeMainTab = MainTab.SERVERS,
             screen = AppScreen.MAIN
         )
     }
 
     fun selectMainTab(tab: MainTab) {
-        if (tab != MainTab.CHAT) {
+        if (tab != MainTab.SERVERS && tab != MainTab.MESSAGES) {
             moroccanBeatPlayer.stop()
+        }
+        if (tab != MainTab.REELS) {
+            voiceAlertManager.stop()
         }
         _navState.value = _navState.value.copy(activeMainTab = tab)
     }
@@ -974,6 +1052,10 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
         mediaUri: String,
         textContent: String,
         bgHex: String,
+        gradientEndHex: String,
+        fontStyle: String,
+        textColorHex: String,
+        stickersCsv: String,
         track: MusicTrackEntity?,
         customAudioUri: String,
         clipStartSec: Int
@@ -991,6 +1073,10 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
             mediaUri = mediaUri.trim(),
             textContent = textContent.trim(),
             bgColorHex = bgHex.ifBlank { StoryBgPalette.first() },
+            gradientEndHex = gradientEndHex.trim(),
+            fontStyle = fontStyle.ifBlank { "BOLD" },
+            textColorHex = textColorHex.ifBlank { "#FFFFFF" },
+            stickersCsv = stickersCsv.trim(),
             musicTrackId = track?.id ?: "",
             musicTitle = when {
                 cleanCustom.isNotBlank() -> "Custom Audio"
@@ -1106,6 +1192,294 @@ class DardaViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteMusicTrack(trackId: String) {
         viewModelScope.launch {
             repository.deleteMusicTrack(trackId)
+        }
+    }
+
+    // AI Reels Narration & Generation
+    fun narrateReelScene(text: String) {
+        if (text.isBlank()) return
+        voiceAlertManager.speak(text)
+    }
+
+    fun stopReelNarration() {
+        voiceAlertManager.stop()
+    }
+
+    fun openAiReelGenerator() {
+        _aiState.value = _aiState.value.copy(showReelGenDialog = true, reelGenError = null)
+    }
+
+    fun dismissAiReelGenerator() {
+        if (_aiState.value.reelGenLoading) return
+        _aiState.value = _aiState.value.copy(showReelGenDialog = false, reelGenError = null)
+    }
+
+    fun generateAiReel(topic: String, style: String, durationSec: Int) {
+        val user = uiState.value.currentUser ?: return
+        if (topic.isBlank() || _aiState.value.reelGenLoading) return
+        viewModelScope.launch {
+            _aiState.value = _aiState.value.copy(reelGenLoading = true, reelGenError = null)
+            try {
+                val script = aiService.generateReelScript(topic, style, durationSec)
+                val (primaryHex, secondaryHex, animStyle) = when (style) {
+                    ReelCategories.MRBEAST_AI -> Triple("#E5253A", "#141418", 0)
+                    ReelCategories.SPEED_AI -> Triple("#EF4444", "#0D0D12", 1)
+                    ReelCategories.BERTUB_AI -> Triple("#8B5CF6", "#120A24", 2)
+                    ReelCategories.BILAL_FRAYHA -> Triple("#E5253A", "#1C080C", 3)
+                    ReelCategories.RAW_SOUELT -> Triple("#2563EB", "#09132E", 4)
+                    else -> Triple("#D97706", "#1F1206", 5)
+                }
+                val newReel = ReelEntity(
+                    id = "reel_ai_${UUID.randomUUID().toString().take(8)}",
+                    title = script.title,
+                    creatorName = "${user.displayName} · AI",
+                    category = style,
+                    videoUrl = "",
+                    sourceType = "AI_ANIM",
+                    accentColorHex = primaryHex,
+                    secondaryColorHex = secondaryHex,
+                    caption = script.caption,
+                    likesCount = 1,
+                    isLikedByMe = true,
+                    durationSec = durationSec,
+                    animStyle = animStyle,
+                    scriptLines = script.scenes.joinToString("\n"),
+                    emojisCsv = script.emojis.joinToString(","),
+                    hudBadge = "AI ${durationSec}s",
+                    ownerUserId = user.id,
+                    createdAt = System.currentTimeMillis()
+                )
+                repository.upsertReel(newReel)
+                _aiState.value = _aiState.value.copy(
+                    showReelGenDialog = false,
+                    reelGenLoading = false,
+                    reelGenError = null
+                )
+                _navState.value = _navState.value.copy(
+                    screen = AppScreen.MAIN,
+                    backStack = emptyList(),
+                    activeMainTab = MainTab.REELS
+                )
+                _events.tryEmit(UiEvent.Toast("ai_reel_created"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _aiState.value = _aiState.value.copy(
+                    reelGenLoading = false,
+                    reelGenError = e.localizedMessage ?: "Failed to generate AI Reel. Please try again."
+                )
+            }
+        }
+    }
+
+    // Contests
+    fun toggleJoinContest(contest: ContestEntity) {
+        viewModelScope.launch {
+            val wasJoined = contest.isJoinedByMe
+            repository.toggleJoinContest(contest)
+            if (!wasJoined) {
+                _events.tryEmit(UiEvent.Toast("contest_joined"))
+            }
+        }
+    }
+
+    fun upsertContest(id: String?, title: String, prize: String, rules: String, deadline: String) {
+        if (title.isBlank() || prize.isBlank()) return
+        val existing = id?.let { target -> uiState.value.contests.firstOrNull { it.id == target } }
+        val entity = ContestEntity(
+            id = existing?.id ?: "cnt_${UUID.randomUUID().toString().take(8)}",
+            title = title.trim(),
+            prize = prize.trim(),
+            rules = rules.trim(),
+            deadline = deadline.trim().ifEmpty { "TBD" },
+            participantsCount = existing?.participantsCount ?: 1,
+            isJoinedByMe = existing?.isJoinedByMe ?: false,
+            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.upsertContest(entity)
+        }
+    }
+
+    fun deleteContest(contestId: String) {
+        viewModelScope.launch {
+            repository.deleteContest(contestId)
+        }
+    }
+
+    // Instagram-style 24h Notes
+    fun postNote(text: String, emoji: String, track: MusicTrackEntity?) {
+        val user = uiState.value.currentUser ?: return
+        val now = System.currentTimeMillis()
+        val note = UserNoteEntity(
+            id = "note_${user.id}",
+            userId = user.id,
+            username = user.username,
+            displayName = user.displayName,
+            avatarColorHex = user.avatarColorHex,
+            text = text.trim(),
+            emoji = emoji.trim(),
+            musicTrackId = track?.id ?: "",
+            musicTitle = track?.title ?: "",
+            musicGenre = track?.genre ?: "",
+            createdAt = now,
+            expiresAt = now + 86_400_000L
+        )
+        viewModelScope.launch {
+            repository.purgeExpiredNotes()
+            repository.upsertNote(note)
+            _events.tryEmit(UiEvent.Toast("note_posted"))
+        }
+    }
+
+    fun deleteNote(noteId: String) {
+        viewModelScope.launch {
+            repository.deleteNote(noteId)
+        }
+    }
+
+    // Direct Messages (with profanity filter moderation)
+    fun sendDirectMessage(peerId: String, content: String) {
+        val state = uiState.value
+        val user = state.currentUser ?: return
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return
+
+        val moderation = ProfanityFilter.check(trimmed, state.blockedWords)
+        if (moderation.isBlocked) {
+            viewModelScope.launch {
+                val reportId = "vio_${UUID.randomUUID().toString().take(8)}"
+                val peerName = state.allUsers.firstOrNull { it.id == peerId }?.displayName ?: peerId
+                val summaryAr = voiceAlertManager.buildArabicAlertSummary(
+                    username = user.username,
+                    serverName = "الرسائل المباشرة",
+                    channelName = peerName
+                )
+                val initialReport = ViolationReportEntity(
+                    id = reportId,
+                    username = user.username,
+                    displayName = user.displayName,
+                    serverName = "Direct Messages",
+                    channelName = peerName,
+                    messageText = trimmed,
+                    matchedWord = moderation.matchedWord ?: "",
+                    spokenSummaryAr = summaryAr,
+                    webhookStatus = "PENDING_CONFIG",
+                    timestamp = System.currentTimeMillis()
+                )
+                repository.logViolationReport(initialReport)
+                if (!state.prefs.lowRamMode) {
+                    voiceAlertManager.speak(summaryAr)
+                }
+            }
+            _events.tryEmit(UiEvent.ErrorToast("message_blocked"))
+            return
+        }
+
+        viewModelScope.launch {
+            repository.sendDirectMessage(
+                DirectMessageEntity(
+                    id = "dm_${UUID.randomUUID().toString().take(8)}",
+                    peerId = peerId,
+                    senderId = user.id,
+                    senderName = user.displayName,
+                    content = trimmed,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    // Profile Posts Publishing
+    fun publishProfilePost(mediaType: String, mediaUri: String, caption: String, bgHex: String) {
+        val user = uiState.value.currentUser ?: return
+        if (caption.isBlank() && mediaUri.isBlank()) return
+        val post = ProfilePostEntity(
+            id = "post_${UUID.randomUUID().toString().take(8)}",
+            userId = user.id,
+            authorName = user.displayName,
+            authorUsername = user.username,
+            mediaType = mediaType,
+            mediaUri = mediaUri.trim(),
+            caption = caption.trim(),
+            bgColorHex = bgHex.ifBlank { "#E5253A" },
+            likesCount = 1,
+            isLikedByMe = true,
+            createdAt = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.upsertProfilePost(post)
+            _events.tryEmit(UiEvent.Toast("post_published"))
+        }
+    }
+
+    // 20M Followers Unlock Code ("2013")
+    fun tryUnlock20MFollowers(code: String): Boolean {
+        val user = uiState.value.currentUser ?: return false
+        return if (code.trim() == FOLLOWERS_UNLOCK_CODE) {
+            viewModelScope.launch {
+                repository.unlock20MFollowers(user.id)
+                _events.tryEmit(UiEvent.Toast("followers_20m_unlocked"))
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    // Built-in App AI Assistant (Firebase AI Logic)
+    fun sendAiAssistantPrompt(prompt: String) {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty() || _aiState.value.isLoading) return
+        val previousMessages = uiState.value.aiChatMessages
+        val history = previousMessages.takeLast(12).map { msg ->
+            content(role = if (msg.isFromUser) "user" else "model") { text(msg.text) }
+        }
+        viewModelScope.launch {
+            _aiState.value = _aiState.value.copy(isLoading = true, streamingReply = "", error = null)
+            repository.insertAiMessage(
+                AiChatMessageEntity(
+                    id = "ai_u_${UUID.randomUUID().toString().take(8)}",
+                    isFromUser = true,
+                    text = trimmed,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
+            try {
+                val reply = aiService.streamChatReply(
+                    history = history,
+                    userMessage = trimmed,
+                    onChunk = { accumulated ->
+                        _aiState.value = _aiState.value.copy(streamingReply = accumulated)
+                    }
+                )
+                if (reply.isNotBlank()) {
+                    repository.insertAiMessage(
+                        AiChatMessageEntity(
+                            id = "ai_m_${UUID.randomUUID().toString().take(8)}",
+                            isFromUser = false,
+                            text = reply,
+                            timestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
+                _aiState.value = _aiState.value.copy(isLoading = false, streamingReply = "", error = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _aiState.value = _aiState.value.copy(
+                    isLoading = false,
+                    streamingReply = "",
+                    error = e.localizedMessage ?: "AI Assistant request failed. Please try again."
+                )
+            }
+        }
+    }
+
+    fun clearAiAssistantChat() {
+        viewModelScope.launch {
+            repository.clearAiMessages()
+            _aiState.value = _aiState.value.copy(streamingReply = "", error = null)
         }
     }
 

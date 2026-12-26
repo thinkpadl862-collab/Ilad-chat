@@ -17,6 +17,8 @@ data class UserEntity(
     val premiumExpiresAt: Long = 0L,
     val customBadge: String = "PRO",
     val bannerPreset: String = "crimson_wave",
+    val followersCountDisplay: String = "128",
+    val isVerified: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val hasActivePremium: Boolean
@@ -96,11 +98,18 @@ data class ReelEntity(
     val creatorName: String,
     val category: String,
     val videoUrl: String = "",
-    val sourceType: String = "SAMPLE",
+    val sourceType: String = "AI_ANIM",
     val accentColorHex: String = "#E5253A",
+    val secondaryColorHex: String = "#141418",
     val caption: String = "",
     val likesCount: Int = 0,
     val isLikedByMe: Boolean = false,
+    val durationSec: Int = 10,
+    val animStyle: Int = 0,
+    val scriptLines: String = "",
+    val emojisCsv: String = "",
+    val hudBadge: String = "",
+    val ownerUserId: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -125,6 +134,10 @@ data class StoryEntity(
     val mediaUri: String = "",
     val textContent: String = "",
     val bgColorHex: String = "#E5253A",
+    val gradientEndHex: String = "",
+    val fontStyle: String = "BOLD",
+    val textColorHex: String = "#FFFFFF",
+    val stickersCsv: String = "",
     val musicTrackId: String = "",
     val musicTitle: String = "",
     val musicGenre: String = "",
@@ -147,3 +160,65 @@ data class MusicTrackEntity(
     val isPreset: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "contests")
+data class ContestEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val prize: String,
+    val rules: String,
+    val deadline: String,
+    val participantsCount: Int = 0,
+    val isJoinedByMe: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "user_notes")
+data class UserNoteEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val avatarColorHex: String,
+    val text: String,
+    val emoji: String = "",
+    val musicTrackId: String = "",
+    val musicTitle: String = "",
+    val musicGenre: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long = System.currentTimeMillis() + 86_400_000L
+)
+
+@Entity(tableName = "direct_messages")
+data class DirectMessageEntity(
+    @PrimaryKey val id: String,
+    val peerId: String,
+    val senderId: String,
+    val senderName: String,
+    val content: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "profile_posts")
+data class ProfilePostEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val authorName: String,
+    val authorUsername: String,
+    val mediaType: String = "TEXT",
+    val mediaUri: String = "",
+    val caption: String,
+    val bgColorHex: String = "#E5253A",
+    val likesCount: Int = 0,
+    val isLikedByMe: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "ai_chat_messages")
+data class AiChatMessageEntity(
+    @PrimaryKey val id: String,
+    val isFromUser: Boolean,
+    val text: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+

@@ -26,12 +26,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
 import com.example.data.model.AppScreen
+import com.example.data.model.MainTab
 import com.example.ui.DardaViewModel
 import com.example.ui.UiEvent
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.arabicStrings
 import com.example.ui.i18n.englishStrings
+import com.example.ui.screens.AiReelGeneratorDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DeveloperPanelScreen
 import com.example.ui.screens.MainShellScreen
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             DardaApp()
@@ -79,6 +83,11 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                     "reel_shared" -> s.reelSharedToast
                     "story_posted" -> s.storyPostedToast
                     "story_reply_sent" -> if (s.isArabic) "تصيفط الرد على الستوري!" else "Story reply sent!"
+                    "ai_reel_created" -> if (s.isArabic) "تولّد ونُشر AI Reel جديد!" else "New AI Reel generated & published!"
+                    "contest_joined" -> if (s.isArabic) "تمت المشاركة فـ المسابقة بنجاح!" else "Joined the contest!"
+                    "note_posted" -> if (s.isArabic) "تنشر Note جديد (24 ساعة)" else "24h Note posted!"
+                    "post_published" -> if (s.isArabic) "تنشر المنشور فـ البروفايل!" else "Post published to profile!"
+                    "followers_20m_unlocked" -> if (s.isArabic) "مبروك! تفعّل 20M متابع + التوثيق!" else "Unlocked 20M followers & verified badge!"
                     else -> event.messageKey
                 }
                 is UiEvent.ErrorToast -> when (event.messageKey) {
@@ -146,6 +155,11 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             onAddReel = { title, creator, category, url, caption ->
                                 vm.upsertReel(null, title, creator, category, url, caption)
                             },
+                            onOpenAiReelGenerator = vm::openAiReelGenerator,
+                            onDismissAiReelGenerator = vm::dismissAiReelGenerator,
+                            onGenerateAiReel = vm::generateAiReel,
+                            onNarrateReelScene = vm::narrateReelScene,
+                            onStopReelNarration = vm::stopReelNarration,
                             onCreateStory = vm::createStory,
                             onMarkStoryViewed = vm::markStoryViewed,
                             onPlayStoryAudio = vm::playStoryAudio,
@@ -153,7 +167,13 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             onToggleStoryAudioMute = vm::setStoryAudioMuted,
                             onStopStoryAudio = vm::stopStoryAudio,
                             onQuickStoryReply = vm::sendQuickStoryReply,
-                            onDeleteStory = vm::deleteStory
+                            onDeleteStory = vm::deleteStory,
+                            onPostNote = vm::postNote,
+                            onDeleteNote = vm::deleteNote,
+                            onSendDirectMessage = vm::sendDirectMessage,
+                            onToggleJoinContest = vm::toggleJoinContest,
+                            onSendAiPrompt = vm::sendAiAssistantPrompt,
+                            onClearAiChat = vm::clearAiAssistantChat
                         )
                     }
 
@@ -192,11 +212,28 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                         state.currentUser?.let { user ->
                             ProfileEditScreen(
                                 user = user,
+                                userPosts = state.profilePosts.filter { it.userId == user.id },
+                                userReels = state.reels.filter { it.ownerUserId == user.id },
                                 lowRamMode = state.prefs.lowRamMode,
                                 onBack = vm::navigateBack,
                                 onSave = vm::saveProfile,
-                                onOpenPremium = { vm.navigateTo(AppScreen.PREMIUM) }
+                                onOpenPremium = { vm.navigateTo(AppScreen.PREMIUM) },
+                                onTryUnlock20M = vm::tryUnlock20MFollowers,
+                                onPublishPost = vm::publishProfilePost,
+                                onOpenPublishReelAi = vm::openAiReelGenerator,
+                                onOpenReelsTab = {
+                                    vm.selectMainTab(MainTab.REELS)
+                                    vm.navigateBack()
+                                }
                             )
+                            if (state.showAiReelGenDialog) {
+                                AiReelGeneratorDialog(
+                                    isGenerating = state.aiReelGenLoading,
+                                    errorMessage = state.aiReelGenError,
+                                    onDismiss = vm::dismissAiReelGenerator,
+                                    onGenerate = vm::generateAiReel
+                                )
+                            }
                         }
                     }
 
@@ -210,8 +247,9 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             violationReports = state.violationReports,
                             blockedWords = state.blockedWords,
                             whatsappAlertNumber = state.prefs.whatsappAlertNumber,
-                            reels = state.reels,
+                            reels = state.reels.filterNot { it.id.startsWith("ai_") },
                             musicTracks = state.musicTracks,
+                            contests = state.contests,
                             onBack = vm::navigateBack,
                             onSetUserPlan = vm::setPlanForUser,
                             onPublishBanner = vm::publishGlobalAnnouncement,
@@ -227,6 +265,8 @@ fun DardaApp(vm: DardaViewModel = viewModel()) {
                             onDeleteReel = vm::deleteReel,
                             onUpsertTrack = vm::upsertMusicTrack,
                             onDeleteTrack = vm::deleteMusicTrack,
+                            onUpsertContest = vm::upsertContest,
+                            onDeleteContest = vm::deleteContest,
                             onPreviewTrack = { track -> vm.previewMusicTrack(track) },
                             onStopPreview = vm::stopStoryAudio,
                             onShowMessage = { msg ->

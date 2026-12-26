@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -96,6 +97,9 @@ fun ReelsScreen(
     onAddComment: (String, String) -> Unit,
     onShareToRoom: (ReelEntity, ServerEntity, ChannelEntity) -> Unit,
     onAddReel: (String, String, String, String, String) -> Unit,
+    onOpenAiGenerator: () -> Unit,
+    onNarrateScene: (String) -> Unit,
+    onStopNarration: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -108,6 +112,10 @@ fun ReelsScreen(
     val filteredReels = remember(reels, selectedCategory) {
         if (selectedCategory == ReelCategories.ALL) reels
         else reels.filter { it.category == selectedCategory }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onStopNarration() }
     }
 
     Column(
@@ -158,6 +166,20 @@ fun ReelsScreen(
                 }
             }
             IconButton(
+                onClick = onOpenAiGenerator,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(PremiumGold)
+                    .testTag("generate_ai_reel_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = if (strings.isArabic) "توليد Reel بالذكاء الاصطناعي" else "Generate AI Reel",
+                    tint = Color.Black,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
                 onClick = { showAddReelDialog = true },
                 modifier = Modifier
                     .clip(CircleShape)
@@ -173,6 +195,45 @@ fun ReelsScreen(
             }
         }
 
+        // Compact AI Reel generator banner pill + live clip count
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF141418))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (strings.isArabic) "${filteredReels.size} ريل قابل للتشغيل" else "${filteredReels.size} playable reels",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFamily,
+                color = Color.White.copy(alpha = 0.78f)
+            )
+            Surface(
+                color = DardaCrimson.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .border(1.dp, DardaCrimson.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenAiGenerator)
+                    .testTag("ai_reel_banner_cta")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = PremiumGold, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = if (strings.isArabic) "+ توليد Reel بالذكاء الاصطناعي" else "+ Generate AI Reel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         if (filteredReels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
@@ -184,7 +245,13 @@ fun ReelsScreen(
                 }
             }
         } else {
-            val pagerState = rememberPagerState(pageCount = { filteredReels.size })
+            val pagerState = rememberPagerState(
+                initialPage = 0,
+                pageCount = { filteredReels.size }
+            )
+            androidx.compose.runtime.LaunchedEffect(selectedCategory) {
+                pagerState.scrollToPage(0)
+            }
             VerticalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
@@ -198,10 +265,18 @@ fun ReelsScreen(
                     isCurrentPage = isCurrentPage,
                     isMuted = isMuted,
                     lowRamMode = lowRamMode,
-                    onToggleMute = { isMuted = !isMuted },
+                    onToggleMute = {
+                        val nextMuted = !isMuted
+                        isMuted = nextMuted
+                        if (nextMuted) onStopNarration()
+                    },
                     onToggleLike = { onToggleLike(reel) },
                     onOpenComments = { commentTargetReel = reel },
-                    onOpenShare = { shareTargetReel = reel }
+                    onOpenShare = { shareTargetReel = reel },
+                    onNarrateScene = { scene ->
+                        if (!isMuted && !lowRamMode) onNarrateScene(scene)
+                    },
+                    onStopNarration = onStopNarration
                 )
             }
         }
@@ -251,17 +326,22 @@ private fun ReelCardPage(
     onToggleMute: () -> Unit,
     onToggleLike: () -> Unit,
     onOpenComments: () -> Unit,
-    onOpenShare: () -> Unit
+    onOpenShare: () -> Unit,
+    onNarrateScene: (String) -> Unit,
+    onStopNarration: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val accent = parseHexColor(reel.accentColorHex)
     var userManuallyStartedLowRam by remember(reel.id) { mutableStateOf(false) }
+    var isAiPaused by remember(reel.id) { mutableStateOf(false) }
 
     val canAutoPlayVideo = (reel.sourceType == "MP4" || reel.sourceType == "LOCAL") &&
         reel.videoUrl.isNotBlank() &&
         isCurrentPage &&
         (!lowRamMode || userManuallyStartedLowRam)
+
+    val isAiAnimated = reel.sourceType == "AI_ANIM" || (reel.videoUrl.isBlank() && reel.sourceType == "SAMPLE")
 
     Box(
         modifier = Modifier
@@ -276,8 +356,21 @@ private fun ReelCardPage(
                 )
             )
     ) {
-        // Real VideoView playback for MP4 URLs & local picked videos ONLY on active page
-        if (canAutoPlayVideo) {
+        if (isAiAnimated) {
+            AiReelAnimatedPlayer(
+                reel = reel,
+                isCurrentPage = isCurrentPage,
+                isPaused = isAiPaused,
+                lowRamMode = lowRamMode,
+                onTogglePause = {
+                    val next = !isAiPaused
+                    isAiPaused = next
+                    if (next) onStopNarration()
+                },
+                onSceneChanged = onNarrateScene,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (canAutoPlayVideo) {
             var mediaPlayerRef by remember(reel.id) { mutableStateOf<MediaPlayer?>(null) }
             AndroidView(
                 factory = { ctx ->
@@ -680,22 +773,28 @@ private fun AddReelDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(strings.reelsTitleLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = creator, onValueChange = { creator = it }, label = { Text(strings.reelsCreatorLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    ReelCategories.creatorCategories.forEach { cat ->
-                        val selected = category == cat
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (selected) DardaCrimson else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clickable {
-                                    category = cat
-                                    if (creator.isBlank()) creator = cat
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                ) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(ReelCategories.creatorCategories) { cat ->
+                            val selected = category == cat
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) DardaCrimson else MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .clickable {
+                                        category = cat
+                                        if (creator.isBlank()) creator = cat
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                    Text(cat, style = MaterialTheme.typography.labelSmall, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                Text(cat, style = MaterialTheme.typography.labelSmall, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

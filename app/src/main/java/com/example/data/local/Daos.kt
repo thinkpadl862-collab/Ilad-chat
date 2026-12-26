@@ -210,3 +210,88 @@ interface MusicTrackDao {
     @Query("DELETE FROM music_tracks WHERE id = :id")
     suspend fun deleteTrack(id: String)
 }
+
+@Dao
+interface ContestDao {
+    @Query("SELECT * FROM contests ORDER BY createdAt DESC")
+    fun observeAllContests(): Flow<List<ContestEntity>>
+
+    @Query("SELECT COUNT(*) FROM contests")
+    suspend fun countContests(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertContest(contest: ContestEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(contests: List<ContestEntity>)
+
+    @Update
+    suspend fun updateContest(contest: ContestEntity)
+
+    @Query("DELETE FROM contests WHERE id = :id")
+    suspend fun deleteContest(id: String)
+}
+
+@Dao
+interface UserNoteDao {
+    @Query("SELECT * FROM user_notes WHERE expiresAt > :now ORDER BY createdAt DESC")
+    fun observeActiveNotes(now: Long): Flow<List<UserNoteEntity>>
+
+    @Query("SELECT COUNT(*) FROM user_notes")
+    suspend fun countNotes(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNote(note: UserNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(notes: List<UserNoteEntity>)
+
+    @Query("DELETE FROM user_notes WHERE id = :id")
+    suspend fun deleteNote(id: String)
+
+    @Query("DELETE FROM user_notes WHERE expiresAt <= :now")
+    suspend fun deleteExpired(now: Long)
+}
+
+@Dao
+interface DirectMessageDao {
+    @Query("SELECT * FROM direct_messages ORDER BY timestamp ASC")
+    fun observeAllDirectMessages(): Flow<List<DirectMessageEntity>>
+
+    @Query("SELECT COUNT(*) FROM direct_messages")
+    suspend fun countDirectMessages(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessage(msg: DirectMessageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(msgs: List<DirectMessageEntity>)
+}
+
+@Dao
+interface ProfilePostDao {
+    @Query("SELECT * FROM profile_posts ORDER BY createdAt DESC")
+    fun observeAllPosts(): Flow<List<ProfilePostEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPost(post: ProfilePostEntity)
+
+    @Update
+    suspend fun updatePost(post: ProfilePostEntity)
+
+    @Query("DELETE FROM profile_posts WHERE id = :id")
+    suspend fun deletePost(id: String)
+}
+
+@Dao
+interface AiChatMessageDao {
+    @Query("SELECT * FROM ai_chat_messages ORDER BY timestamp ASC")
+    fun observeAllMessages(): Flow<List<AiChatMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessage(msg: AiChatMessageEntity)
+
+    @Query("DELETE FROM ai_chat_messages")
+    suspend fun clearAll()
+}
+

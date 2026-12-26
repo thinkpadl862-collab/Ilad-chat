@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AnnouncementEntity
 import com.example.data.local.ChannelEntity
+import com.example.data.local.ContestEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.MusicTrackEntity
 import com.example.data.local.ReelEntity
@@ -89,6 +90,7 @@ fun DeveloperPanelScreen(
     whatsappAlertNumber: String,
     reels: List<ReelEntity>,
     musicTracks: List<MusicTrackEntity>,
+    contests: List<ContestEntity>,
     onBack: () -> Unit,
     onSetUserPlan: (String, PremiumPlan) -> Unit,
     onPublishBanner: (String) -> Unit,
@@ -104,6 +106,8 @@ fun DeveloperPanelScreen(
     onDeleteReel: (String) -> Unit,
     onUpsertTrack: (String?, String, String, String, String, Int) -> Unit,
     onDeleteTrack: (String) -> Unit,
+    onUpsertContest: (String?, String, String, String, String) -> Unit,
+    onDeleteContest: (String) -> Unit,
     onPreviewTrack: (MusicTrackEntity) -> Unit,
     onStopPreview: () -> Unit,
     onShowMessage: (String) -> Unit
@@ -162,7 +166,8 @@ fun DeveloperPanelScreen(
                     strings.devTabServers,
                     strings.devTabBanner,
                     if (violationReports.isNotEmpty()) "${strings.devTabAlerts} (${violationReports.size})" else strings.devTabAlerts,
-                    strings.devTabMedia
+                    strings.devTabMedia,
+                    if (strings.isArabic) "المسابقات" else "Contests"
                 ).forEachIndexed { idx, label ->
                     val selected = activeTab == idx
                     Box(
@@ -442,6 +447,15 @@ fun DeveloperPanelScreen(
                         onDeleteTrack = onDeleteTrack,
                         onPreviewTrack = onPreviewTrack,
                         onStopPreview = onStopPreview,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                5 -> {
+                    DeveloperContestsTab(
+                        contests = contests,
+                        onUpsertContest = onUpsertContest,
+                        onDeleteContest = onDeleteContest,
                         modifier = Modifier.weight(1f)
                     )
                 }

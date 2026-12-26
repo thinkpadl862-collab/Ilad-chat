@@ -1,17 +1,23 @@
 package com.example.data
 
+import com.example.data.local.AiChatMessageEntity
 import com.example.data.local.AnnouncementEntity
 import com.example.data.local.AppDatabase
 import com.example.data.local.ChannelEntity
+import com.example.data.local.ContestEntity
+import com.example.data.local.DirectMessageEntity
 import com.example.data.local.MessageEntity
-import com.example.data.local.ServerEntity
 import com.example.data.local.MusicTrackEntity
+import com.example.data.local.ProfilePostEntity
 import com.example.data.local.ReelCommentEntity
 import com.example.data.local.ReelEntity
+import com.example.data.local.ServerEntity
 import com.example.data.local.StoryEntity
 import com.example.data.local.UserEntity
+import com.example.data.local.UserNoteEntity
 import com.example.data.local.ViolationReportEntity
 import com.example.data.model.ChannelType
+import com.example.data.model.DEV_ACCOUNT_ID
 import com.example.data.model.PremiumPlan
 import com.example.data.model.ReelCategories
 import com.example.data.model.UserStatus
@@ -35,6 +41,11 @@ class DardaRepository(private val db: AppDatabase) {
     private val reelCommentDao = db.reelCommentDao()
     private val storyDao = db.storyDao()
     private val musicTrackDao = db.musicTrackDao()
+    private val contestDao = db.contestDao()
+    private val userNoteDao = db.userNoteDao()
+    private val directMessageDao = db.directMessageDao()
+    private val profilePostDao = db.profilePostDao()
+    private val aiChatMessageDao = db.aiChatMessageDao()
 
     val allUsers: Flow<List<UserEntity>> = userDao.observeAllUsers()
     val allServers: Flow<List<ServerEntity>> = serverDao.observeAllServers()
@@ -49,6 +60,11 @@ class DardaRepository(private val db: AppDatabase) {
     val allReelComments: Flow<List<ReelCommentEntity>> = reelCommentDao.observeAllComments()
     val activeStories: Flow<List<StoryEntity>> = storyDao.observeActiveStories(System.currentTimeMillis())
     val allMusicTracks: Flow<List<MusicTrackEntity>> = musicTrackDao.observeAllTracks()
+    val allContests: Flow<List<ContestEntity>> = contestDao.observeAllContests()
+    val activeNotes: Flow<List<UserNoteEntity>> = userNoteDao.observeActiveNotes(System.currentTimeMillis())
+    val allDirectMessages: Flow<List<DirectMessageEntity>> = directMessageDao.observeAllDirectMessages()
+    val allProfilePosts: Flow<List<ProfilePostEntity>> = profilePostDao.observeAllPosts()
+    val allAiChatMessages: Flow<List<AiChatMessageEntity>> = aiChatMessageDao.observeAllMessages()
 
     fun observeUser(id: String): Flow<UserEntity?> = userDao.observeUserById(id)
 
@@ -124,6 +140,29 @@ class DardaRepository(private val db: AppDatabase) {
             )
             userDao.insertAllIgnore(seedUsers)
         }
+
+        // Always ensure the official pinned developer account exists
+        val nowForDev = System.currentTimeMillis()
+        userDao.insertAllIgnore(
+            listOf(
+                UserEntity(
+                    id = DEV_ACCOUNT_ID,
+                    username = "imad_dev",
+                    displayName = "عماد - المطور (Imad)",
+                    passwordHash = hashPassword("1946"),
+                    avatarColorHex = "#E5253A",
+                    status = UserStatus.ONLINE.key,
+                    bio = "Official Imad Chat Developer • Report users or chat directly anytime.",
+                    premiumPlan = PremiumPlan.YEAR_1.key,
+                    premiumExpiresAt = nowForDev + 86_400_000L * 3650,
+                    customBadge = "DEV",
+                    bannerPreset = "crimson_wave",
+                    followersCountDisplay = "20M",
+                    isVerified = true,
+                    createdAt = nowForDev - 86_400_000L * 30
+                )
+            )
+        )
 
         if (serverDao.countServers() == 0) {
             val now = System.currentTimeMillis()
@@ -244,7 +283,17 @@ class DardaRepository(private val db: AppDatabase) {
         val nowMs = System.currentTimeMillis()
         storyDao.deleteExpired(nowMs)
 
-        if (musicTrackDao.countTracks() == 0) {
+        // Always ensure required Moroccan artist presets exist
+        val artistPresets = listOf(
+            MusicTrackEntity("trk_lmorphine", "Lmorphine", "Lmorphine · Moroccan Rap", "Moroccan Rap", "", 138, true, nowMs - 900_000L),
+            MusicTrackEntity("trk_lferda", "Lferda", "Lferda · Moroccan Trap", "Trap", "", 142, true, nowMs - 800_000L),
+            MusicTrackEntity("trk_stormy", "Stormy", "Stormy · Moroccan Rap", "Moroccan Rap", "", 134, true, nowMs - 700_000L),
+            MusicTrackEntity("trk_show", "Show", "Show · Street Vibes", "Trap", "", 128, true, nowMs - 600_000L),
+            MusicTrackEntity("trk_inkonnu", "Inkonnu", "Inkonnu · Melodic Rap", "Moroccan Rap", "", 116, true, nowMs - 500_000L)
+        )
+        musicTrackDao.insertAllIgnore(artistPresets)
+
+        if (musicTrackDao.countTracks() <= artistPresets.size) {
             val presetTracks = listOf(
                 MusicTrackEntity(
                     id = "trk_chaabi",
@@ -705,7 +754,7 @@ class DardaRepository(private val db: AppDatabase) {
     suspend fun toggleReelLike(reel: ReelEntity) {
         val nextLiked = !reel.isLikedByMe
         val nextCount = (reel.likesCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
-        reelDao.updateReel(reel.copy(isLikedByMe = nextLiked, likesCount = nextCount))
+        reelDao.upsertReel(reel.copy(isLikedByMe = nextLiked, likesCount = nextCount))
     }
 
     suspend fun deleteReel(reelId: String) {
@@ -751,4 +800,153 @@ class DardaRepository(private val db: AppDatabase) {
     suspend fun deleteMusicTrack(trackId: String) {
         musicTrackDao.deleteTrack(trackId)
     }
+
+    // Ensure new Contests, Notes & Welcome DM are seeded
+    suspend fun ensureExtendedSeeds() {
+        val nowMs = System.currentTimeMillis()
+        userNoteDao.deleteExpired(nowMs)
+
+        if (contestDao.countContests() == 0) {
+            contestDao.insertAllIgnore(
+                listOf(
+                    ContestEntity(
+                        id = "cnt_valorant_ma",
+                        title = "بطولة السكوادات — Imad Chat Cup",
+                        prize = "1,500 درهم + VIP سنة كاملة",
+                        rules = "كوّن سكواد من 3 لاعبين، ادخل لسيرفر Casa Gamers، وسجّل قبل انتهاء الموعد.",
+                        deadline = "31 Dec 2026",
+                        participantsCount = 48,
+                        isJoinedByMe = false,
+                        createdAt = nowMs - 300_000L
+                    ),
+                    ContestEntity(
+                        id = "cnt_ai_reel",
+                        title = "مسابقة أحسن AI Reel مغربي",
+                        prize = "500 درهم + شارة PRO",
+                        rules = "ولّد Reel بالذكاء الاصطناعي من قسم الريلز أو انشر فكرة مضحكة بالدارجة.",
+                        deadline = "15 Jan 2027",
+                        participantsCount = 112,
+                        isJoinedByMe = false,
+                        createdAt = nowMs - 150_000L
+                    )
+                )
+            )
+        }
+
+        if (userNoteDao.countNotes() == 0) {
+            userNoteDao.insertAllIgnore(
+                listOf(
+                    UserNoteEntity(
+                        id = "note_imad",
+                        userId = DEV_ACCOUNT_ID,
+                        username = "imad_dev",
+                        displayName = "عماد - المطور",
+                        avatarColorHex = "#E5253A",
+                        text = "مرحباً بكم فـ Imad Chat!",
+                        emoji = "👑",
+                        musicTrackId = "trk_stormy",
+                        musicTitle = "Stormy",
+                        musicGenre = "Moroccan Rap",
+                        createdAt = nowMs - 1_200_000L,
+                        expiresAt = nowMs + 86_400_000L
+                    ),
+                    UserNoteEntity(
+                        id = "note_sara",
+                        userId = "user_sara",
+                        username = "sara_casa",
+                        displayName = "Sara K.",
+                        avatarColorHex = "#FFFFFF",
+                        text = "كنسمع Lmorphine دابا",
+                        emoji = "🔥",
+                        musicTrackId = "trk_lmorphine",
+                        musicTitle = "Lmorphine",
+                        musicGenre = "Moroccan Rap",
+                        createdAt = nowMs - 900_000L,
+                        expiresAt = nowMs + 86_400_000L
+                    ),
+                    UserNoteEntity(
+                        id = "note_amine",
+                        userId = "user_amine",
+                        username = "amine_rb",
+                        displayName = "Amine",
+                        avatarColorHex = "#10B981",
+                        text = "شكون واجد للمسابقة؟",
+                        emoji = "🎮",
+                        musicTrackId = "trk_inkonnu",
+                        musicTitle = "Inkonnu",
+                        musicGenre = "Moroccan Rap",
+                        createdAt = nowMs - 600_000L,
+                        expiresAt = nowMs + 86_400_000L
+                    )
+                )
+            )
+        }
+
+        if (directMessageDao.countDirectMessages() == 0) {
+            directMessageDao.insertAllIgnore(
+                listOf(
+                    DirectMessageEntity(
+                        id = "dm_welcome_imad",
+                        peerId = DEV_ACCOUNT_ID,
+                        senderId = DEV_ACCOUNT_ID,
+                        senderName = "عماد - المطور (Imad)",
+                        content = "سلام! أنا عماد المطور ديال Imad Chat. إيلا بغيتي تبلغ على شي واحد ولا عندك اقتراح، كتب ليا هنا مباشرة.",
+                        timestamp = nowMs - 1_800_000L
+                    ),
+                    DirectMessageEntity(
+                        id = "dm_sara_1",
+                        peerId = "user_sara",
+                        senderId = "user_sara",
+                        senderName = "Sara K.",
+                        content = "واش شفتي الريلز الجديدة؟ 1,050+ فيديو كيتقراو مباشرة!",
+                        timestamp = nowMs - 600_000L
+                    )
+                )
+            )
+        }
+    }
+
+    // Contests CRUD
+    suspend fun upsertContest(contest: ContestEntity) = contestDao.upsertContest(contest)
+
+    suspend fun toggleJoinContest(contest: ContestEntity) {
+        val nextJoined = !contest.isJoinedByMe
+        val nextCount = (contest.participantsCount + if (nextJoined) 1 else -1).coerceAtLeast(0)
+        contestDao.updateContest(contest.copy(isJoinedByMe = nextJoined, participantsCount = nextCount))
+    }
+
+    suspend fun deleteContest(contestId: String) = contestDao.deleteContest(contestId)
+
+    // Notes CRUD (24h auto-expiration)
+    suspend fun purgeExpiredNotes() = userNoteDao.deleteExpired(System.currentTimeMillis())
+
+    suspend fun upsertNote(note: UserNoteEntity) = userNoteDao.upsertNote(note)
+
+    suspend fun deleteNote(noteId: String) = userNoteDao.deleteNote(noteId)
+
+    // Direct Messages
+    suspend fun sendDirectMessage(msg: DirectMessageEntity) = directMessageDao.insertMessage(msg)
+
+    // Profile Posts
+    suspend fun upsertProfilePost(post: ProfilePostEntity) = profilePostDao.upsertPost(post)
+
+    suspend fun togglePostLike(post: ProfilePostEntity) {
+        val nextLiked = !post.isLikedByMe
+        val nextCount = (post.likesCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
+        profilePostDao.updatePost(post.copy(isLikedByMe = nextLiked, likesCount = nextCount))
+    }
+
+    suspend fun deleteProfilePost(postId: String) = profilePostDao.deletePost(postId)
+
+    // 20M Followers Unlock Code
+    suspend fun unlock20MFollowers(userId: String) {
+        val user = userDao.findById(userId) ?: return
+        userDao.updateUser(user.copy(followersCountDisplay = "20M", isVerified = true))
+    }
+
+    // AI Assistant Chat History
+    suspend fun insertAiMessage(msg: AiChatMessageEntity) = aiChatMessageDao.insertMessage(msg)
+
+    suspend fun clearAiMessages() = aiChatMessageDao.clearAll()
 }
+

@@ -75,11 +75,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -88,6 +90,10 @@ import com.example.data.local.MusicTrackEntity
 import com.example.data.local.StoryEntity
 import com.example.data.local.UserEntity
 import com.example.data.model.StoryBgPalette
+import com.example.data.model.StoryFontStyle
+import com.example.data.model.StoryGradientPresets
+import com.example.data.model.StoryStickerPalette
+import com.example.data.model.StoryTextColorPalette
 import com.example.ui.components.PremiumBadgePill
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatTime
@@ -220,13 +226,29 @@ fun CreateStoryDialog(
     onDismiss: () -> Unit,
     onPreviewTrack: (MusicTrackEntity, String, Int) -> Unit,
     onStopPreview: () -> Unit,
-    onPostStory: (mediaType: String, mediaUri: String, textContent: String, bgHex: String, track: MusicTrackEntity?, customAudioUri: String, clipStartSec: Int) -> Unit
+    onPostStory: (
+        mediaType: String,
+        mediaUri: String,
+        textContent: String,
+        bgHex: String,
+        gradientEndHex: String,
+        fontStyle: String,
+        textColorHex: String,
+        stickersCsv: String,
+        track: MusicTrackEntity?,
+        customAudioUri: String,
+        clipStartSec: Int
+    ) -> Unit
 ) {
     val strings = LocalAppStrings.current
     var mediaType by remember { mutableStateOf("TEXT") }
     var mediaUri by remember { mutableStateOf("") }
     var textContent by remember { mutableStateOf("") }
     var bgHex by remember { mutableStateOf(StoryBgPalette.first()) }
+    var gradientEndHex by remember { mutableStateOf("") }
+    var fontStyle by remember { mutableStateOf(StoryFontStyle.BOLD) }
+    var textColorHex by remember { mutableStateOf("#FFFFFF") }
+    var selectedStickers by remember { mutableStateOf(listOf<String>()) }
     var selectedTrack by remember { mutableStateOf<MusicTrackEntity?>(musicTracks.firstOrNull()) }
     var customAudioUrl by remember { mutableStateOf("") }
     var clipStartSec by remember { mutableFloatStateOf(0f) }
@@ -304,21 +326,89 @@ fun CreateStoryDialog(
                     }
                 }
 
-                // Story Color Swatches (for TEXT mode)
+                // Live Story Editor Preview Card
+                val previewBrush = if (gradientEndHex.isNotBlank()) {
+                    Brush.verticalGradient(listOf(parseHexColor(bgHex), parseHexColor(gradientEndHex)))
+                } else {
+                    Brush.verticalGradient(listOf(parseHexColor(bgHex), parseHexColor(bgHex)))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(previewBrush)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (mediaType == "IMAGE" && mediaUri.isNotBlank()) {
+                        AsyncImage(
+                            model = mediaUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = textContent.ifBlank { strings.storyCaptionHint },
+                            color = parseHexColor(textColorHex),
+                            fontWeight = when (fontStyle) {
+                                StoryFontStyle.BOLD -> FontWeight.ExtraBold
+                                StoryFontStyle.CLASSIC -> FontWeight.Medium
+                                StoryFontStyle.NEON -> FontWeight.Bold
+                                StoryFontStyle.TYPEWRITER -> FontWeight.Normal
+                            },
+                            fontFamily = when (fontStyle) {
+                                StoryFontStyle.CLASSIC -> FontFamily.Serif
+                                StoryFontStyle.TYPEWRITER -> JetBrainsMonoFamily
+                                else -> FontFamily.Default
+                            },
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        if (selectedStickers.isNotEmpty()) {
+                            Text(selectedStickers.joinToString(" "), fontSize = 20.sp)
+                        }
+                    }
+                }
+
+                // Story Solid & Gradient Backgrounds
                 if (mediaType == "TEXT") {
+                    Text(if (strings.isArabic) "لون الخلفية" else "Solid Background", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         StoryBgPalette.forEach { hex ->
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
                                     .background(parseHexColor(hex))
                                     .border(
-                                        if (bgHex == hex) 3.dp else 1.dp,
-                                        if (bgHex == hex) Color.White else MaterialTheme.colorScheme.outline,
+                                        if (bgHex == hex && gradientEndHex.isBlank()) 3.dp else 1.dp,
+                                        if (bgHex == hex && gradientEndHex.isBlank()) Color.White else MaterialTheme.colorScheme.outline,
                                         CircleShape
                                     )
-                                    .clickable { bgHex = hex }
+                                    .clickable {
+                                        bgHex = hex
+                                        gradientEndHex = ""
+                                    }
+                            )
+                        }
+                    }
+                    Text(if (strings.isArabic) "تدرجات لونية (Gradients)" else "Gradients", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(StoryGradientPresets) { (start, end) ->
+                            val active = bgHex == start && gradientEndHex == end
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 44.dp, height = 28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Brush.horizontalGradient(listOf(parseHexColor(start), parseHexColor(end))))
+                                    .border(if (active) 2.dp else 1.dp, if (active) Color.White else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        bgHex = start
+                                        gradientEndHex = end
+                                    }
                             )
                         }
                     }
@@ -339,7 +429,73 @@ fun CreateStoryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Moroccan Music Picker
+                // Font Style Selector (Bold / Classic / Neon / Typewriter)
+                Text(if (strings.isArabic) "نوع الخط" else "Font Style", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    StoryFontStyle.entries.forEach { st ->
+                        val active = fontStyle == st
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) DardaCrimson else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clickable { fontStyle = st }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (strings.isArabic) st.labelAr else st.labelEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Text Color Swatches
+                Text(if (strings.isArabic) "لون النص" else "Text Color", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StoryTextColorPalette.forEach { hex ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(parseHexColor(hex))
+                                .border(
+                                    if (textColorHex == hex) 3.dp else 1.dp,
+                                    if (textColorHex == hex) DardaCrimson else MaterialTheme.colorScheme.outline,
+                                    CircleShape
+                                )
+                                .clickable { textColorHex = hex }
+                        )
+                    }
+                }
+
+                // Stickers / Emojis Picker
+                Text(if (strings.isArabic) "ملصقات وإيموجي" else "Stickers & Emojis", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(StoryStickerPalette) { em ->
+                        val added = em in selectedStickers
+                        Surface(
+                            shape = CircleShape,
+                            color = if (added) DardaCrimson.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .border(1.dp, if (added) DardaCrimson else Color.Transparent, CircleShape)
+                                .clickable {
+                                    selectedStickers = if (added) selectedStickers - em else (selectedStickers + em).take(6)
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(em, fontSize = 18.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Moroccan Music Picker (Lmorphine, Lferda, Stormy, Show, Inkonnu, etc.)
                 Text(strings.storyMusicPickerTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(musicTracks, key = { it.id }) { track ->
@@ -431,12 +587,16 @@ fun CreateStoryDialog(
                         mediaUri,
                         textContent.trim(),
                         bgHex,
+                        gradientEndHex,
+                        fontStyle.key,
+                        textColorHex,
+                        selectedStickers.joinToString(","),
                         selectedTrack,
                         customAudioUrl.trim(),
                         clipStartSec.toInt()
                     )
                 },
-                enabled = textContent.isNotBlank() || mediaUri.isNotBlank(),
+                enabled = textContent.isNotBlank() || mediaUri.isNotBlank() || selectedStickers.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = DardaCrimson)
             ) {
                 Text(strings.storyPostBtn, color = Color.White, fontWeight = FontWeight.Bold)
@@ -514,10 +674,18 @@ fun StoryViewerDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val viewerBrush = if (story.gradientEndHex.isNotBlank()) {
+            Brush.verticalGradient(listOf(parseHexColor(story.bgColorHex), parseHexColor(story.gradientEndHex)))
+        } else {
+            Brush.verticalGradient(listOf(parseHexColor(story.bgColorHex), parseHexColor(story.bgColorHex)))
+        }
+        val viewerFontStyle = StoryFontStyle.fromKey(story.fontStyle)
+        val viewerStickers = story.stickersCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(parseHexColor(story.bgColorHex))
+                .background(viewerBrush)
                 .pointerInput(currentIndex, stories.size, isRtl) {
                     detectTapGestures { offset ->
                         val tappedStart = offset.x < size.width / 2f
@@ -556,21 +724,45 @@ fun StoryViewerDialog(
                 }
             }
 
-            // Text content overlay
-            if (story.textContent.isNotBlank()) {
-                Box(
+            // Text & Sticker overlay
+            if (story.textContent.isNotBlank() || viewerStickers.isNotEmpty()) {
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 28.dp),
-                    contentAlignment = Alignment.Center
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = story.textContent,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
+                    if (story.textContent.isNotBlank()) {
+                        Text(
+                            text = story.textContent,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = parseHexColor(story.textColorHex.ifBlank { "#FFFFFF" }),
+                            fontWeight = when (viewerFontStyle) {
+                                StoryFontStyle.BOLD -> FontWeight.ExtraBold
+                                StoryFontStyle.CLASSIC -> FontWeight.Medium
+                                StoryFontStyle.NEON -> FontWeight.Bold
+                                StoryFontStyle.TYPEWRITER -> FontWeight.Normal
+                            },
+                            fontFamily = when (viewerFontStyle) {
+                                StoryFontStyle.CLASSIC -> FontFamily.Serif
+                                StoryFontStyle.TYPEWRITER -> JetBrainsMonoFamily
+                                else -> FontFamily.Default
+                            },
+                            textAlign = TextAlign.Center,
+                            modifier = if (viewerFontStyle == StoryFontStyle.NEON) {
+                                Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .border(1.5.dp, DardaCrimson, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            } else Modifier
+                        )
+                    }
+                    if (viewerStickers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(text = viewerStickers.joinToString("  "), fontSize = 36.sp)
+                    }
                 }
             }
 

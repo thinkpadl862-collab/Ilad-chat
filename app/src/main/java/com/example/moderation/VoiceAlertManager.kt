@@ -101,6 +101,13 @@ class VoiceAlertManager(private val context: Context) {
         }
     }
 
+    fun stop() {
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
     fun shutdown() {
         try {
             tts?.stop()
